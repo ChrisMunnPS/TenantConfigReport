@@ -1,0 +1,162 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tenant Configuration Report - Chris Munn Labs</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #ffffff; --panel-border: #e2e8f0; --text: #1e293b; --muted: #64748b;
+    --accent: #2563eb; --good: #16a34a; --warn: #d97706; --bad: #dc2626; --bg-page: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 0; background: var(--bg-page); color: var(--text); }
+  header { background: var(--bg); color: #fff; padding: 28px 36px; }
+  header h1 { margin: 0 0 4px 0; font-size: 24px; }
+  header .meta { color: #94a3b8; font-size: 13px; }
+  nav { background: #1e293b; padding: 10px 36px; position: sticky; top: 0; z-index: 10; }
+  nav a { color: #cbd5e1; text-decoration: none; margin-right: 18px; font-size: 13px; }
+  nav a:hover { color: #fff; }
+  main { padding: 24px 36px 60px 36px; max-width: 1200px; margin: 0 auto; }
+  h2 { border-bottom: 2px solid var(--panel-border); padding-bottom: 8px; margin-top: 48px; font-size: 19px; }
+  .dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 20px 0 8px 0; }
+  .card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+  .card .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .value { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .card .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; overflow: hidden; margin-top: 10px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--panel-border); }
+  th { background: #f8fafc; font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 0.03em; }
+  tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-good { background: #dcfce7; color: var(--good); }
+  .pill-warn { background: #fef3c7; color: var(--warn); }
+  .pill-bad  { background: #fee2e2; color: var(--bad); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .skipped { background: #fff7ed; border: 1px dashed #fdba74; padding: 14px 18px; border-radius: 8px; color: #9a3412; font-size: 13px; }
+  .warnings { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 18px; margin-top: 30px; }
+  .warnings h3 { margin-top: 0; font-size: 14px; color: var(--bad); }
+  .warnings ul { margin: 6px 0 0 0; padding-left: 18px; font-size: 13px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tenant Configuration Report &mdash; Chris Munn Labs</h1>
+  <div class="meta">Generated 2026-11-12 12:03:29 by ChrisMunn@ChrisMunnLabs.onmicrosoft.com &nbsp;|&nbsp; Tenant ID: 94cebccb-42b7-40bf-b6ed-8e85fec9f5e7</div>
+</header>
+<nav>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#tenant">Tenant</a>
+  <a href="#users">Users</a>
+  <a href="#groups">Groups</a>
+  <a href="#licenses">Licenses</a>
+  <a href="#roles">Admin Roles</a>
+  <a href="#ca">Conditional Access</a>
+  <a href="#mfa">MFA</a>
+  <a href="#apps">Applications</a>
+  <a href="#exo">Exchange Online</a>
+  <a href="#spo">SharePoint</a>
+  <a href="#securescore">Secure Score</a>
+  <a href="#usersettings">User Settings</a>
+</nav>
+<main>
+<h2 id="dashboard">Dashboard</h2><div class="dashboard">
+<div class="card"><div class="label">Tenant</div><div class="value" style="font-size:16px">Chris Munn Labs</div><div class="sub">ChrisMunnLabs.onmicrosoft.com</div></div>
+<div class="card"><div class="label">Groups</div><div class="value">4</div><div class="sub">2 ownerless</div></div>
+<div class="card"><div class="label">License SKUs</div><div class="value">1</div><div class="sub">avg 100% consumed</div></div>
+<div class="card"><div class="label">Global Admins</div><div class="value">3</div><div class="sub"><span class="pill pill-good">healthy range</span></div></div>
+<div class="card"><div class="label">MFA Capable</div><div class="value">50%</div><div class="sub"><span class="pill pill-bad">1 admins without MFA</span></div></div>
+<div class="card"><div class="label">Mailboxes</div><div class="value">N/A</div><div class="sub">0 mail flow rules</div></div>
+<div class="card"><div class="label">User Settings</div><div class="value"><span class="pill pill-good">0</span></div><div class="sub">permissive default(s) enabled</div></div>
+</div>
+<h2 id="tenant">Tenant &amp; Domains</h2>
+<table>
+<tr><th>Display Name</th><td>Chris Munn Labs</td></tr>
+<tr><th>Tenant ID</th><td>94cebccb-42b7-40bf-b6ed-8e85fec9f5e7</td></tr>
+<tr><th>Default Domain</th><td>ChrisMunnLabs.onmicrosoft.com</td></tr>
+<tr><th>Country / City</th><td>GB / London</td></tr>
+<tr><th>Hybrid / On-Prem Sync</th><td>False</td></tr>
+<tr><th>Technical Notification Emails</th><td>munnster2001@gmail.com</td></tr>
+</table>
+<table><tr><th>Domain</th><th>Default</th><th>Type</th></tr>
+<tr><td>ChrisMunnLabs.onmicrosoft.com</td><td>True</td><td>Managed</td></tr>
+</table>
+<h2 id="users">Users</h2>
+<div class="skipped">User data unavailable - see warnings.</div>
+<h2 id="groups">Groups</h2>
+<table>
+<tr><th>Total</th><td>4</td></tr>
+<tr><th>Microsoft 365 Groups</th><td>1</td></tr>
+<tr><th>Security Groups</th><td>3</td></tr>
+<tr><th>Mail-Enabled Security</th><td>0</td></tr>
+<tr><th>Distribution Groups</th><td>0</td></tr>
+<tr><th>Dynamic Groups</th><td>2</td></tr>
+<tr><th>Ownerless Groups</th><td>2</td></tr>
+</table>
+<h2 id="licenses">Licenses</h2>
+<table><tr><th>SKU</th><th>Consumed</th><th>Enabled</th><th>Available</th><th>% Used</th></tr>
+<tr><td>AAD_PREMIUM_P2</td><td>1</td><td>1</td><td>0</td><td><span class="pill pill-bad">100%</span></td></tr>
+</table>
+<h2 id="roles">Admin Roles</h2>
+<table><tr><th>Role</th><th>Members</th><th>Who</th></tr>
+<tr><td>Attribute Assignment Reader</td><td>1</td><td>Chris Munn - Gmail</td></tr>
+<tr><td>Global Administrator</td><td>3</td><td>Chris Munn, Break Glass 1, Break Glass 2</td></tr>
+</table>
+<h2 id="ca">Conditional Access</h2>
+<div class="skipped">Conditional Access data unavailable - see warnings.</div>
+<h2 id="mfa">MFA &amp; Authentication Methods</h2>
+<table>
+<tr><th>Users Reported</th><td>4</td></tr>
+<tr><th>MFA Capable</th><td>2 (50%)</td></tr>
+<tr><th>MFA Registered</th><td>2</td></tr>
+<tr><th>Security Defaults Enabled</th><td>False</td></tr>
+<tr><th>Admins without MFA</th><td>1 - bg2@ChrisMunnLabs.onmicrosoft.com</td></tr>
+</table>
+<h2 id="apps">Applications / Service Principals</h2>
+<p class="note">Total app registrations: 5. Top 50 app registrations by requested permission count shown. Review high-permission-count apps first.</p>
+<table><tr><th>App</th><th>APIs Requested</th><th>Permission Count</th><th>Created</th></tr>
+<tr><td>Demo App</td><td>1</td><td>1</td><td>10/07/2026 12:18:09</td></tr>
+<tr><td>FinanceApp</td><td>1</td><td>1</td><td>10/07/2026 16:10:36</td></tr>
+<tr><td>**Demo app**</td><td>1</td><td>1</td><td>10/07/2026 10:59:25</td></tr>
+<tr><td>Zoom</td><td>0</td><td>0</td><td>10/05/2026 18:54:22</td></tr>
+<tr><td>Box</td><td>0</td><td>0</td><td>10/05/2026 18:52:36</td></tr>
+</table>
+<h2 id="exo">Exchange Online</h2>
+<table><tr><th>Mailbox Type</th><th>Count</th></tr>
+<tr><td>DiscoveryMailbox</td><td>1</td></tr>
+</table>
+<table>
+<tr><th>Total Mailboxes</th><td>N/A</td></tr>
+<tr><th>Mail Flow (Transport) Rules</th><td>0</td></tr>
+<tr><th>Inbound Connectors</th><td>0</td></tr>
+<tr><th>Outbound Connectors</th><td>0</td></tr>
+</table>
+<h2 id="spo">SharePoint &amp; OneDrive</h2>
+<div class="skipped">SharePoint section skipped or unavailable - see warnings.</div>
+<h2 id="securescore">Identity Secure Score</h2>
+<div class="skipped">Secure Score data unavailable - see warnings.</div>
+<h2 id="usersettings">User Settings</h2>
+<p class="note">Mirrors the Entra admin center &rarr; Users &rarr; User settings blade. Amber flags a permissive default Microsoft recommends reviewing.</p>
+<table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Users can register applications</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Users can create security groups</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Users can create Microsoft 365 groups</td><td><span class="pill">unknown</span></td></tr>
+<tr><td>Users can create tenants</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Users can read other users' full profiles</td><td><span class="pill pill-warn">True</span></td></tr>
+<tr><td>Admins can use Self-Service Password Reset</td><td><span class="pill pill-good">True</span></td></tr>
+<tr><td>Guest invite setting</td><td>adminsAndGuestInviters</td></tr>
+<tr><td>Email-verified users can join org</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Legacy MSOL PowerShell blocked</td><td><span class="pill pill-warn">False</span></td></tr>
+</table>
+<div class="warnings"><h3>Collection Warnings</h3><ul>
+<li>[SharePoint] Connection failed: The version of Windows PowerShell on this computer is &#39;5.1.26100.9818&#39;. The module &#39;C:\Users\cmunn\Documents\WindowsPowerShell\Modules\PnP.PowerShell\3.5.0\PnP.PowerShell.psd1&#39; requires a minimum Windows PowerShell version of &#39;7.4.0&#39; to run. Verify that you have the minimum required version of Windows PowerShell installed, and then try again.</li>
+<li>[Users] [Authentication_RequestFromUnsupportedUserRole] : User is not in the allowed roles</li>
+<li>[ConditionalAccess] [AccessDenied] : Your account does not have access to this report or data. Please contact your global administrator to request access. One of the following roles is required: Security Reader, Company Administrator, Security Administrator, Conditional Access Administrator, Global Reader, Devices Admin, Entra Network Access Administrator, AI Security Administrator, AI Security Operator, AI Security Reader, Red Team Administrator, Red Team Operator, Red Team Reader, Red Team Recon Agent.</li>
+<li>[SecureScore] [UnknownError] : Auth token does not contain valid permissions or user does not have valid roles.</li>
+</ul></div>
+</main>
+<footer>Generated 2026-11-12 12:03:29 &middot; Get-TenantConfigReport.ps1</footer>
+</body>
+</html>
+
