@@ -1,0 +1,13 @@
+﻿{
+    "CapturedAt":  "2026-12-22 03:23:08",
+    "GlobalAdminCount":  3,
+    "ConditionalAccessTotal":  8,
+    "SecureScorePercent":  36.5,
+    "LicensesNearLimit":  1,
+    "UserTotal":  4,
+    "MfaPercent":  50,
+    "AppCredsActionRequired":  1,
+    "ExternalMailForwarding":  null,
+    "PermanentPrivilegedAssignments":  5,
+    "DomainsWithoutDmarcEnforcement":  0
+}

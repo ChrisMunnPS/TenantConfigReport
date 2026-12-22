@@ -1,0 +1,539 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tenant Configuration Report - Contoso Ltd (Sample)</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #ffffff; --panel-border: #e2e8f0; --text: #1e293b; --muted: #64748b;
+    --accent: #2563eb; --good: #16a34a; --warn: #d97706; --bad: #dc2626; --bg-page: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; margin: 0; background: var(--bg-page); color: var(--text); }
+  header { background: var(--bg); color: #fff; padding: 28px 36px; }
+  header h1 { margin: 0 0 4px 0; font-size: 24px; }
+  header .meta { color: #94a3b8; font-size: 13px; }
+  nav { background: #1e293b; padding: 10px 36px; position: sticky; top: 0; z-index: 10; }
+  nav a { color: #cbd5e1; text-decoration: none; margin-right: 18px; font-size: 13px; }
+  nav a:hover { color: #fff; }
+  main { padding: 24px 36px 60px 36px; max-width: 1200px; margin: 0 auto; }
+  h2 { border-bottom: 2px solid var(--panel-border); padding-bottom: 8px; margin-top: 48px; font-size: 19px; }
+  .dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 20px 0 8px 0; }
+  .card { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+  .card .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .card .value { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .card .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; overflow: hidden; margin-top: 10px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--panel-border); }
+  th { background: #f8fafc; font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 0.03em; }
+  tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-good { background: #dcfce7; color: var(--good); }
+  .pill-warn { background: #fef3c7; color: var(--warn); }
+  .pill-bad  { background: #fee2e2; color: var(--bad); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .skipped { background: #fff7ed; border: 1px dashed #fdba74; padding: 14px 18px; border-radius: 8px; color: #9a3412; font-size: 13px; }
+  .warnings { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 18px; margin-top: 30px; }
+  .warnings h3 { margin-top: 0; font-size: 14px; color: var(--bad); }
+  .warnings ul { margin: 6px 0 0 0; padding-left: 18px; font-size: 13px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+
+</style>
+</head>
+<body>
+<header>
+  <h1>Tenant Configuration Report &mdash; Contoso Ltd (Sample)</h1>
+  <div class="meta">Generated 2026-12-22 04:03:35 by admin@contoso.com &nbsp;|&nbsp; Tenant ID: 11111111-2222-3333-4444-555555555555</div>
+  <div class="meta" style="margin-top:8px;color:#fcd34d;font-weight:600;">SAMPLE REPORT &mdash; built-in fictitious data. No live tenant was queried.</div>
+</header>
+<nav>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#tenant">Tenant</a>
+  <a href="#domainauth">Domain Auth</a>
+  <a href="#users">Users</a>
+  <a href="#groups">Groups</a>
+  <a href="#licenses">Licenses</a>
+  <a href="#licenseintelligence">License Intelligence</a>
+  <a href="#roles">Admin Roles</a>
+  <a href="#pim">Privileged Access</a>
+  <a href="#ca">Conditional Access</a>
+  <a href="#mfa">MFA</a>
+  <a href="#authmethods">Auth Methods</a>
+  <a href="#riskyusers">Risky Users</a>
+  <a href="#apps">Applications</a>
+  <a href="#appcreds">App Credentials</a>
+  <a href="#exo">Exchange Online</a>
+  <a href="#exosecurity">Exchange Security</a>
+  <a href="#mailforwarding">Mail Forwarding</a>
+  <a href="#spo">SharePoint</a>
+  <a href="#teams">Teams</a>
+  <a href="#externalcollab">External Collaboration</a>
+  <a href="#devices">Devices</a>
+  <a href="#auditgovernance">Audit &amp; Governance</a>
+  <a href="#securescore">Secure Score</a>
+  <a href="#usersettings">User Settings</a>
+  <a href="#drift">Change Since Last Run</a>
+</nav>
+<main>
+<div class="card" style="margin-bottom:20px;"><div class="label">Executive Summary</div><p style="margin:8px 0 0 0; font-size:14px; line-height:1.5;">150 users (140 enabled, 5 guests). This tenant has 22 item(s) worth a closer look: 12 enabled account(s) with no sign-in in 90+ days; 1 admin account(s) without MFA registered; 1 license SKU(s) at or near capacity (ENTERPRISESECURITY); permissive user settings still enabled: app registration, security group creation; 2 app credential(s) expired or expiring within 30 days; 1 mailbox(es) forwarding mail to external domains; 2 suspicious inbox rule(s) (external forwarding, deletion or hidden-folder moves); 1 permanent Global Admin assignment(s) - not eligible via PIM; 1 domain(s) without DMARC enforcement (missing or p=none); 1 domain(s) with missing or permissive SPF; 2 confirmed-compromised user(s) flagged by Identity Protection; only 74.7% of users are registered for MFA (authentication methods registration report); 1 domain(s) with DKIM signing disabled; 1 SharePoint site(s) allow anonymous sharing; 2 SharePoint site(s) have no primary owner; Teams external access is open to all federated domains (no allow-list); 1 Teams meeting policy(ies) allow anonymous users to join; guest invitations are open to everyone (including guests); 2 non-compliant Intune managed device(s); 9 Entra device(s) are not marked as managed; 2 group-based licensing assignment error(s); 2 subscription(s) due for lifecycle action within 90 days.</p></div>
+<h2 id="dashboard">Dashboard</h2><div class="dashboard">
+<div class="card"><div class="label">Tenant</div><div class="value" style="font-size:16px">Contoso Ltd (Sample)</div><div class="sub">contoso.com</div></div>
+<div class="card"><div class="label">Users</div><div class="value">150</div><div class="sub">140 enabled &middot; 5 guests</div></div>
+<div class="card"><div class="label">Stale Accounts (90d+)</div><div class="value">12</div><div class="sub">no recent sign-in</div></div>
+<div class="card"><div class="label">Groups</div><div class="value">40</div><div class="sub">4 ownerless</div></div>
+<div class="card"><div class="label">License SKUs</div><div class="value">2</div><div class="sub">avg 90% consumed</div></div>
+<div class="card"><div class="label">Global Admins</div><div class="value">3</div><div class="sub"><span class="pill pill-good">healthy range</span></div></div>
+<div class="card"><div class="label">Conditional Access</div><div class="value">3</div><div class="sub">2 enabled &middot; 1 report-only</div></div>
+<div class="card"><div class="label">MFA Capable</div><div class="value">80%</div><div class="sub"><span class="pill pill-warn">1 admins without MFA</span></div></div>
+<div class="card"><div class="label">Mailboxes</div><div class="value">140</div><div class="sub">4 mail flow rules</div></div>
+<div class="card"><div class="label">SharePoint Storage</div><div class="value">245.6 GB</div><div class="sub">60 sites</div></div>
+<div class="card"><div class="label">Secure Score</div><div class="value"><span class="pill pill-good">70.2%</span></div><div class="sub">Identity: 74% &middot; Device: 55.5% &middot; Apps: 62% &middot; Data: 81%</div></div>
+<div class="card"><div class="label">User Settings</div><div class="value"><span class="pill pill-bad">2</span></div><div class="sub">permissive default(s) enabled</div></div>
+<div class="card"><div class="label">Domain Auth</div><div class="value">2</div><div class="sub"><span class="pill pill-warn">1 with SPF/DKIM/DMARC gaps</span></div></div>
+<div class="card"><div class="label">Permanent Role Assignments</div><div class="value">2</div><div class="sub"><span class="pill pill-bad">1 permanent Global Admin(s)</span></div></div>
+<div class="card"><div class="label">App Credentials &le;90d</div><div class="value">5</div><div class="sub"><span class="pill pill-bad">1 expired &middot; 1 &le;30d</span></div></div>
+<div class="card"><div class="label">External Mail Forwarding</div><div class="value">1</div><div class="sub"><span class="pill pill-bad">2 suspicious inbox rule(s)</span></div></div>
+<div class="card"><div class="label">License Intelligence</div><div class="value">4 / 5</div><div class="sub"><span class="pill pill-bad">2 group license error(s)</span></div></div>
+<div class="card"><div class="label">Risky Users</div><div class="value">3</div><div class="sub"><span class="pill pill-bad">2 confirmed compromised</span></div></div>
+<div class="card"><div class="label">MFA Registered (Registration Report)</div><div class="value">74.7%</div><div class="sub"><span class="pill pill-warn">42 passwordless capable</span></div></div>
+<div class="card"><div class="label">Exchange Security Baseline</div><div class="value">4 / 4</div><div class="sub"><span class="pill pill-good">audit log, anti-phish, Safe Links, Safe Attachments</span></div></div>
+<div class="card"><div class="label">Teams</div><div class="value">28</div><div class="sub"><span class="pill pill-warn">1 policy(ies) allow anonymous join</span></div></div>
+<div class="card"><div class="label">Cross-Tenant Default</div><div class="value"><span class="pill pill-warn">Inbound: allowed</span></div><div class="sub">1 configured partner(s)</div></div>
+<div class="card"><div class="label">Devices</div><div class="value">92.7%</div><div class="sub"><span class="pill pill-bad">2 non-compliant &middot; 64 total</span></div></div>
+<div class="card"><div class="label">Governance</div><div class="value">2 / 1</div><div class="sub"><span class="pill pill-good">1 access review(s) in progress</span></div></div>
+<div class="card"><div class="label">SharePoint Ownerless Sites</div><div class="value">2</div><div class="sub"><span class="pill pill-warn">1 site(s) allow anonymous sharing</span></div></div>
+</div>
+<h2 id="tenant">Tenant &amp; Domains</h2>
+<table>
+<tr><th>Display Name</th><td>Contoso Ltd (Sample)</td></tr>
+<tr><th>Tenant ID</th><td>11111111-2222-3333-4444-555555555555</td></tr>
+<tr><th>Default Domain</th><td>contoso.com</td></tr>
+<tr><th>Country / City</th><td>GB / London</td></tr>
+<tr><th>Hybrid / On-Prem Sync</th><td>True</td></tr>
+<tr><th>Technical Notification Emails</th><td>admin@contoso.com, itops@contoso.com</td></tr>
+</table>
+<table><tr><th>Domain</th><th>Default</th><th>Type</th></tr>
+<tr><td>contoso.com</td><td>True</td><td>Managed</td></tr>
+<tr><td>contoso-uk.com</td><td>False</td><td>Managed</td></tr>
+<tr><td>contoso.onmicrosoft.com</td><td>False</td><td>Managed</td></tr>
+</table>
+<h2 id="domainauth">Domain Email Authentication (SPF / DKIM / DMARC)</h2>
+<p class="note">DNS records for customer-owned verified domains. Microsoft-managed *.onmicrosoft.com domains are excluded.</p>
+<table>
+<tr><th>Domains Checked</th><td>2</td></tr>
+<tr><th>SPF: strict (-all)</th><td>1</td></tr>
+<tr><th>SPF: permissive / weak</th><td>1</td></tr>
+<tr><th>SPF: missing</th><td>0</td></tr>
+<tr><th>DMARC: enforced (quarantine/reject)</th><td>1</td></tr>
+<tr><th>DMARC: p=none</th><td>1</td></tr>
+<tr><th>DMARC: missing</th><td>0</td></tr>
+<tr><th>DKIM: missing</th><td>0</td></tr>
+</table>
+<table><tr><th>Domain</th><th>SPF</th><th>SPF Record</th><th>DMARC</th><th>DMARC Record</th><th>DKIM selector1</th><th>DKIM selector2</th></tr>
+<tr><td>contoso.com</td><td><span class="pill pill-good">HardFail</span></td><td><code>v=spf1 include:spf.protection.outlook.com -all</code></td><td><span class="pill pill-good">Reject</span></td><td><code>v=DMARC1; p=reject; rua=mailto:dmarc@contoso.com</code></td><td><span class="pill pill-good">Configured</span></td><td><span class="pill pill-good">Configured</span></td></tr>
+<tr><td>contoso-uk.com</td><td><span class="pill pill-warn">SoftFail</span></td><td><code>v=spf1 include:spf.protection.outlook.com ~all</code></td><td><span class="pill pill-warn">None</span></td><td><code>v=DMARC1; p=none; rua=mailto:dmarc@contoso.com</code></td><td><span class="pill pill-good">Configured</span></td><td><span class="pill pill-bad">Missing</span></td></tr>
+</table>
+<h2 id="users">Users</h2>
+<table>
+<tr><th>Total</th><td>150</td></tr>
+<tr><th>Enabled / Disabled</th><td>140 / 10</td></tr>
+<tr><th>Members / Guests</th><td>145 / 5</td></tr>
+<tr><th>Cloud-only / Hybrid-synced</th><td>100 / 50</td></tr>
+<tr><th>Licensed / Unlicensed</th><td>130 / 20</td></tr>
+<tr><th>No sign-in in 90+ days</th><td>12</td></tr>
+</table>
+<p class="note">Full per-user detail (150 rows) is included in the Markdown/CSV-friendly export; the HTML dashboard shows summary counts only to keep this page readable.</p>
+<h2 id="groups">Groups</h2>
+<table>
+<tr><th>Total</th><td>40</td></tr>
+<tr><th>Microsoft 365 Groups</th><td>15</td></tr>
+<tr><th>Security Groups</th><td>15</td></tr>
+<tr><th>Mail-Enabled Security</th><td>3</td></tr>
+<tr><th>Distribution Groups</th><td>5</td></tr>
+<tr><th>Dynamic Groups</th><td>2</td></tr>
+<tr><th>Ownerless Groups</th><td>4</td></tr>
+</table>
+<h2 id="licenses">Licenses</h2>
+<table><tr><th>SKU</th><th>Consumed</th><th>Enabled</th><th>Available</th><th>% Used</th></tr>
+<tr><td>ENTERPRISESECURITY</td><td>47</td><td>50</td><td>3</td><td><span class="pill pill-bad">94%</span></td></tr>
+<tr><td>ENTERPRISEPACK</td><td>130</td><td>150</td><td>20</td><td><span class="pill pill-warn">86.7%</span></td></tr>
+</table>
+<h2 id="licenseintelligence">Licensing Intelligence</h2>
+<p class="note">Capabilities are derived from enabled service plans in subscribed SKUs. Subscription lifecycle dates come from Entra commerce subscriptions; group-based licensing errors come from per-user license assignment states.</p>
+<table>
+<tr><th>Entra ID P1</th><td><span class="pill pill-good">Detected</span></td></tr>
+<tr><th>Entra ID P2</th><td><span class="pill pill-good">Detected</span></td></tr>
+<tr><th>Defender for Office 365 P1</th><td><span class="pill pill-good">Detected</span></td></tr>
+<tr><th>Defender for Office 365 P2</th><td><span class="pill pill-warn">Not detected</span></td></tr>
+<tr><th>Microsoft Intune</th><td><span class="pill pill-good">Detected</span></td></tr>
+</table>
+<table><tr><th>Capability</th><th>Detected</th><th>Seats</th><th>SKUs</th></tr>
+<tr><td>Microsoft Entra ID P1</td><td><span class="pill pill-good">Yes</span></td><td>50</td><td>ENTERPRISESECURITY, SPE_E3</td></tr>
+<tr><td>Microsoft Entra ID P2</td><td><span class="pill pill-good">Yes</span></td><td>25</td><td>SPE_E5</td></tr>
+<tr><td>Defender for Office 365 P1</td><td><span class="pill pill-good">Yes</span></td><td>50</td><td>ENTERPRISESECURITY</td></tr>
+<tr><td>Defender for Office 365 P2</td><td><span class="pill pill-bad">No</span></td><td>0</td><td></td></tr>
+<tr><td>Microsoft Intune</td><td><span class="pill pill-good">Yes</span></td><td>130</td><td>INTUNE_A, SPE_E3</td></tr>
+</table>
+<p class="note">Group-based licensing errors: 2 (showing up to 100):</p>
+<table><tr><th>User</th><th>UPN</th><th>SKU</th><th>Assigned By Group</th><th>State</th><th>Error</th></tr>
+<tr><td>John Smith</td><td>john@contoso.com</td><td>ENTERPRISESECURITY</td><td>Sales Team</td><td>Failed</td><td>MutuallyExclusiveSkuConflict</td></tr>
+<tr><td>Guest Partner</td><td>partner_external.com#EXT#@contoso.onmicrosoft.com</td><td>SPE_E3</td><td>All Staff</td><td>Failed</td><td>LicenseCountExceeded</td></tr>
+</table>
+<p class="note">Subscriptions: 3 &middot; trials: 1 &middot; due for lifecycle action within 90 days: 2</p>
+<table><tr><th>SKU</th><th>Status</th><th>Licenses</th><th>Trial</th><th>Next Lifecycle</th><th>Days Remaining</th></tr>
+<tr><td>SPE_E5</td><td>Enabled</td><td>25</td><td>False</td><td>2027-02-05</td><td><span class="pill pill-bad">45</span></td></tr>
+<tr><td>ENTERPRISESECURITY</td><td>Enabled</td><td>50</td><td>False</td><td>2027-10-18</td><td><span class="pill pill-good">300</span></td></tr>
+<tr><td>INTUNE_A</td><td>Enabled</td><td>30</td><td>True</td><td>2027-01-05</td><td><span class="pill pill-bad">14</span></td></tr>
+</table>
+<h2 id="roles">Admin Roles</h2>
+<table><tr><th>Role</th><th>Members</th><th>Who</th></tr>
+<tr><td>Global Administrator</td><td>3</td><td>Jane Doe, John Smith, Admin User</td></tr>
+<tr><td>Exchange Administrator</td><td>2</td><td>John Smith, Helpdesk Lead</td></tr>
+<tr><td>User Administrator</td><td>1</td><td>Helpdesk Lead</td></tr>
+</table>
+<h2 id="pim">Privileged Access (PIM)</h2>
+<p class="note">Permanent assignments are always active; eligible assignments are activated on demand via PIM. Time-bound = active but expires.</p>
+<table>
+<tr><th>Active privileged assignments</th><td>4</td></tr>
+<tr><th>Permanent</th><td>2</td></tr>
+<tr><th>Time-bound</th><td>1</td></tr>
+<tr><th>Activated (from eligible)</th><td>1</td></tr>
+<tr><th>Eligible (not currently active)</th><td>2</td></tr>
+<tr><th>Permanent Global Admins</th><td>1</td></tr>
+</table>
+<table><tr><th>Role</th><th>Principal</th><th>Type</th><th>Start</th><th>End</th><th>Scope</th></tr>
+<tr><td>Global Administrator</td><td>Jane Doe</td><td><span class="pill pill-bad">Permanent</span></td><td>2024-12-22T00:00:00Z</td><td>Never (permanent)</td><td>Directory</td></tr>
+<tr><td>Exchange Administrator</td><td>John Smith</td><td><span class="pill pill-bad">Permanent</span></td><td>2025-12-22T00:00:00Z</td><td>Never (permanent)</td><td>Directory</td></tr>
+<tr><td>User Administrator</td><td>Helpdesk Lead</td><td><span class="pill pill-warn">Time-bound</span></td><td>2026-11-22T00:00:00Z</td><td>2027-02-20T00:00:00Z</td><td>Directory</td></tr>
+<tr><td>Exchange Administrator</td><td>John Smith</td><td><span class="pill pill-warn">Activated</span></td><td>2026-12-22T09:00:00Z</td><td>2026-12-22T17:00:00Z</td><td>Directory</td></tr>
+<tr><td>Global Administrator</td><td>Admin User</td><td><span class="pill pill-good">Eligible</span></td><td></td><td>No expiry set</td><td>Directory</td></tr>
+<tr><td>Security Administrator</td><td>Cara Analyst</td><td><span class="pill pill-good">Eligible</span></td><td></td><td>No expiry set</td><td>Directory</td></tr>
+</table>
+<h2 id="ca">Conditional Access</h2>
+<table><tr><th>Policy</th><th>State</th><th>Users</th><th>Apps</th><th>Grant Controls</th></tr>
+<tr><td>Require MFA for all users</td><td><span class="pill pill-good">enabled</span></td><td>All users</td><td>All apps</td><td>mfa</td></tr>
+<tr><td>Block legacy authentication</td><td><span class="pill pill-good">enabled</span></td><td>All users</td><td>All apps</td><td>block</td></tr>
+<tr><td>Pilot: require compliant device</td><td><span class="pill pill-warn">enabledForReportingButNotEnforced</span></td><td>Scoped</td><td>Scoped</td><td>compliantDevice</td></tr>
+</table>
+<h2 id="mfa">MFA &amp; Authentication Methods</h2>
+<table>
+<tr><th>Users Reported</th><td>150</td></tr>
+<tr><th>MFA Capable</th><td>120 (80%)</td></tr>
+<tr><th>MFA Registered</th><td>115</td></tr>
+<tr><th>Security Defaults Enabled</th><td>False</td></tr>
+<tr><th>Admins without MFA</th><td>1 - admin2@contoso.com</td></tr>
+</table>
+<h2 id="authmethods">Authentication Methods, Passwordless &amp; Password Protection</h2>
+<p class="note">Authentication method policy state, per-user MFA/passwordless/SSPR registration uptake, and Entra password protection (smart lockout + custom banned passwords).</p>
+<table>
+<tr><th>Authentication methods policy available</th><td>True</td></tr>
+<tr><th>Enabled method configurations</th><td>3</td></tr>
+<tr><th>MFA registered (registration report)</th><td>112 / 150 (74.7%)</td></tr>
+<tr><th>Passwordless capable</th><td>42 (28%)</td></tr>
+<tr><th>SSPR registered / enabled / capable</th><td>96 / 130 / 112</td></tr>
+<tr><th>Admins without MFA registered</th><td>1</td></tr>
+</table>
+<p class="note">Tenant-level SSPR scope (all/selected/none) is not exposed by a supported Microsoft Graph API; per-user SSPR registration and capability from the authentication methods registration report are shown instead.</p>
+<table><tr><th>Method</th><th>Policy State</th><th>Included Targets</th><th>Excluded Targets</th><th>Scope Summary</th></tr>
+<tr><td>Microsoft Authenticator</td><td><span class="pill pill-good">enabled</span></td><td>1</td><td>0</td><td>All users</td></tr>
+<tr><td>FIDO2 security key</td><td><span class="pill pill-good">enabled</span></td><td>1</td><td>0</td><td>All users</td></tr>
+<tr><td>Temporary Access Pass</td><td><span class="pill pill-good">enabled</span></td><td>1</td><td>1</td><td>All users</td></tr>
+<tr><td>SMS</td><td><span class="pill pill-warn">disabled</span></td><td>0</td><td>0</td><td>None</td></tr>
+<tr><td>Voice call</td><td><span class="pill pill-warn">disabled</span></td><td>0</td><td>0</td><td>None</td></tr>
+</table>
+<p class="note">Registered authentication methods across users:</p><table><tr><th>Method</th><th>Users</th></tr>
+<tr><td>Microsoft Authenticator</td><td>98</td></tr>
+<tr><td>SMS</td><td>54</td></tr>
+<tr><td>Software OATH token</td><td>21</td></tr>
+<tr><td>FIDO2 security key</td><td>8</td></tr>
+</table>
+<table><tr><th>Password Protection Setting</th><th>Value</th></tr>
+<tr><td>Custom banned password check enabled</td><td><span class="pill pill-good">True</span></td></tr>
+<tr><td>Smart lockout threshold</td><td>10</td></tr>
+<tr><td>Smart lockout duration (seconds)</td><td>60</td></tr>
+<tr><td>Custom banned passwords configured</td><td>12</td></tr>
+<tr><td>On-premises password protection enabled / mode</td><td>True / Enforce</td></tr>
+</table>
+<h2 id="riskyusers">Identity Protection - Risky Users &amp; Sign-ins</h2>
+<table>
+<tr><th>Open risky users (at risk + confirmed compromised)</th><td>3</td></tr>
+<tr><th>At risk</th><td>1</td></tr>
+<tr><th>Confirmed compromised</th><td>2</td></tr>
+<tr><th>High risk (open)</th><td>2</td></tr>
+<tr><th>Remediated / dismissed / confirmed safe</th><td>3</td></tr>
+</table>
+<table><tr><th>User</th><th>UPN</th><th>Risk Level</th><th>Risk State</th><th>Detail</th><th>Last Updated</th></tr>
+<tr><td>Priya Nair</td><td>priya@contoso.com</td><td><span class="pill pill-bad">high</span></td><td><span class="pill pill-bad">confirmedCompromised</span></td><td>AI confirmed sign-in compromise</td><td>2026-12-21T22:03:35Z</td></tr>
+<tr><td>Tom Becker</td><td>tom@contoso.com</td><td><span class="pill pill-bad">high</span></td><td><span class="pill pill-warn">atRisk</span></td><td>Unfamiliar sign-in properties</td><td>2026-12-21T10:03:35Z</td></tr>
+<tr><td>Guest Partner</td><td>partner@external.example</td><td><span class="pill pill-warn">medium</span></td><td><span class="pill pill-bad">confirmedCompromised</span></td><td>Malicious IP address</td><td>2026-12-20T04:03:35Z</td></tr>
+</table>
+<p class="note">Risky sign-ins: 2</p>
+<table><tr><th>Time</th><th>User</th><th>App</th><th>IP</th><th>Location</th><th>Risk Level</th><th>Status</th></tr>
+<tr><td>2026-12-21T22:03:35Z</td><td>priya@contoso.com</td><td>Office 365 Exchange Online</td><td>203.0.113.24</td><td>Lagos, NG</td><td><span class="pill pill-bad">high</span></td><td>Success</td></tr>
+<tr><td>2026-12-21T04:03:35Z</td><td>tom@contoso.com</td><td>Microsoft Teams</td><td>198.51.100.9</td><td>Kyiv, UA</td><td><span class="pill pill-warn">medium</span></td><td>Error 50057</td></tr>
+</table>
+<h2 id="apps">Applications / Service Principals</h2>
+<p class="note">Total app registrations: 25. Top 50 shown.</p>
+<table><tr><th>App</th><th>APIs Requested</th><th>Permission Count</th><th>Created</th></tr>
+<tr><td>HR App</td><td>2</td><td>6</td><td>12/22/2024 04:03:35</td></tr>
+<tr><td>Payroll Connector</td><td>3</td><td>5</td><td>04/22/2026 04:03:35</td></tr>
+<tr><td>Reporting API</td><td>1</td><td>2</td><td>08/22/2026 04:03:35</td></tr>
+</table>
+<h2 id="appcreds">Application Credential Expiry</h2>
+<p class="note">Client secrets and certificates on app registrations that are expired, expire within 90 days, or have no expiry set. An expired secret breaks integrations silently.</p>
+<table>
+<tr><th>App registrations</th><td>25</td></tr>
+<tr><th>Credentials (secrets + certificates)</th><td>30</td></tr>
+<tr><th>Expired</th><td>1</td></tr>
+<tr><th>Expiring within 30 days</th><td>1</td></tr>
+<tr><th>Expiring in 31-60 days</th><td>1</td></tr>
+<tr><th>Expiring in 61-90 days</th><td>1</td></tr>
+<tr><th>No expiry set</th><td>1</td></tr>
+<tr><th>Healthy (&gt;90 days)</th><td>25</td></tr>
+</table>
+<table><tr><th>App</th><th>Credential Type</th><th>Credential Name</th><th>Expires</th><th>Days Remaining</th><th>Status</th></tr>
+<tr><td>Payroll Connector</td><td>Certificate</td><td>payroll-cert</td><td>2026-08-24</td><td>120 day(s) ago</td><td><span class="pill pill-bad">Expired</span></td></tr>
+<tr><td>HR Sync</td><td>Client secret</td><td>sync-secret</td><td>2027-01-06</td><td>15</td><td><span class="pill pill-bad"><=30 days</span></td></tr>
+<tr><td>Invoice Bot</td><td>Client secret</td><td>invoice-bot-secret</td><td>2027-02-10</td><td>50</td><td><span class="pill pill-warn">31-60 days</span></td></tr>
+<tr><td>Reporting API</td><td>Certificate</td><td>reporting-cert</td><td>2027-03-12</td><td>80</td><td><span class="pill pill-warn">61-90 days</span></td></tr>
+<tr><td>Legacy Sync</td><td>Client secret</td><td>legacy-secret-no-expiry</td><td>No expiry date</td><td>n/a</td><td><span class="pill pill-warn">No expiry set</span></td></tr>
+</table>
+<h2 id="exo">Exchange Online</h2>
+<table><tr><th>Mailbox Type</th><th>Count</th></tr>
+<tr><td>UserMailbox</td><td>130</td></tr>
+<tr><td>SharedMailbox</td><td>8</td></tr>
+<tr><td>RoomMailbox</td><td>2</td></tr>
+</table>
+<table>
+<tr><th>Total Mailboxes</th><td>140</td></tr>
+<tr><th>Mail Flow (Transport) Rules</th><td>4</td></tr>
+<tr><th>Inbound Connectors</th><td>1</td></tr>
+<tr><th>Outbound Connectors</th><td>1</td></tr>
+</table>
+<h2 id="exosecurity">Exchange Online Security Baseline</h2>
+<p class="note">Defender for Office 365 / Exchange Online Protection policy posture, DKIM signing, sharing policies, outbound spam and unified audit logging.</p>
+<table>
+<tr><th>Unified audit log ingestion</th><td><span class="pill pill-good">True</span></td></tr>
+<tr><th>Audit log age limit (days)</th><td>90</td></tr>
+<tr><th>Anti-phish policies (enabled / total)</th><td>2 / 2</td></tr>
+<tr><th>Safe Links policies (enabled / total)</th><td>1 / 1</td></tr>
+<tr><th>Safe Attachments policies (enabled / total)</th><td>1 / 1</td></tr>
+<tr><th>DKIM signing domains (enabled / disabled)</th><td>1 / 1</td></tr>
+</table>
+<p class="note">Anti-phish policies:</p><table><tr><th>Policy</th><th>Enabled</th><th>Threshold</th><th>Mailbox Intel Action</th><th>Targeted User Action</th><th>Targeted Domain Action</th></tr>
+<tr><td>Office365 AntiPhish Default</td><td><span class="pill pill-good">True</span></td><td>2</td><td>Quarantine</td><td>Quarantine</td><td>Quarantine</td></tr>
+<tr><td>Strict AntiPhish</td><td><span class="pill pill-good">True</span></td><td>3</td><td>Quarantine</td><td>Quarantine</td><td>Quarantine</td></tr>
+</table>
+<p class="note">Anti-spam (hosted content filter) policies:</p><table><tr><th>Policy</th><th>Default</th><th>Spam Action</th><th>High Confidence Spam</th><th>Phish Action</th><th>Bulk Action</th></tr>
+<tr><td>Default</td><td>True</td><td>MoveToJmf</td><td>Quarantine</td><td>Quarantine</td><td>MoveToJmf</td></tr>
+<tr><td>Strict AntiSpam</td><td>False</td><td>Quarantine</td><td>Quarantine</td><td>Quarantine</td><td>Quarantine</td></tr>
+</table>
+<p class="note">Malware filter policies:</p><table><tr><th>Policy</th><th>Default</th><th>File Filter</th><th>File Type Action</th><th>Action</th></tr>
+<tr><td>Default</td><td>True</td><td>True</td><td>Reject</td><td>DeleteMessage</td></tr>
+</table>
+<p class="note">Safe Links policies:</p><table><tr><th>Policy</th><th>Enabled</th><th>Email</th><th>Teams</th><th>Office</th><th>Click-through Allowed</th><th>Track Clicks</th><th>Internal Senders</th></tr>
+<tr><td>Default</td><td><span class="pill pill-good">True</span></td><td>True</td><td>True</td><td>True</td><td>False</td><td>True</td><td>False</td></tr>
+</table>
+<p class="note">Safe Attachments policies:</p><table><tr><th>Policy</th><th>Enabled</th><th>Action</th><th>Quarantine Tag</th></tr>
+<tr><td>Default</td><td><span class="pill pill-good">True</span></td><td>Block</td><td>AdminOnlyAccessPolicy</td></tr>
+</table>
+<p class="note">DKIM signing configuration:</p><table><tr><th>Domain</th><th>Enabled</th><th>Status</th></tr>
+<tr><td>contoso.com</td><td><span class="pill pill-good">True</span></td><td>Valid</td></tr>
+<tr><td>contoso-uk.com</td><td><span class="pill pill-bad">False</span></td><td>CnameMissing</td></tr>
+</table>
+<p class="note">Exchange sharing policies:</p><table><tr><th>Policy</th><th>Enabled</th><th>Default</th><th>Domains</th></tr>
+<tr><td>Default Sharing Policy</td><td>True</td><td>True</td><td>Anonymous: CalendarSharingFreeBusySimple</td></tr>
+</table>
+<p class="note">Outbound spam policies (external auto-forwarding control):</p><table><tr><th>Policy</th><th>Default</th><th>Auto-forwarding Mode</th><th>BCC Suspicious Outbound</th><th>Notify Outbound Spam</th></tr>
+<tr><td>Default</td><td>True</td><td>Automatic</td><td>True</td><td>True</td></tr>
+</table>
+<h2 id="mailforwarding">Mailbox Forwarding &amp; Inbox Rules</h2>
+<p class="note">Per-mailbox forwarding and inbox rules - the usual business email compromise indicators. Internal-only forwarding rules that neither delete nor hide mail are not listed.</p>
+<table>
+<tr><th>Mailboxes</th><td>140</td></tr>
+<tr><th>Forwarding to external domains</th><td>1</td></tr>
+<tr><th>Internal forwarding</th><td>2</td></tr>
+<tr><th>Mailboxes scanned for inbox rules</th><td>140</td></tr>
+<tr><th>Suspicious inbox rules</th><td>2</td></tr>
+</table>
+<p class="note">Mailboxes forwarding to external domains (1):</p>
+<table><tr><th>Mailbox</th><th>Forward To</th><th>Keep Copy</th><th>Mechanism</th></tr>
+<tr><td>ceo@contoso.com</td><td>archive@external.example</td><td>True</td><td>ForwardingSmtpAddress</td></tr>
+</table>
+<p class="note">Suspicious inbox rules (2):</p>
+<table><tr><th>Mailbox</th><th>Rule</th><th>Enabled</th><th>Forward / Redirect To</th><th>Deletes</th><th>Moves To</th><th>Why</th></tr>
+<tr><td>ceo@contoso.com</td><td>Exfil invoices</td><td><span class="pill pill-bad">True</span></td><td>drop@external.example</td><td>True</td><td>RSS Feeds</td><td>Forwards/redirects to external address; Deletes messages; Moves to hidden folder (RSS Feeds)</td></tr>
+<tr><td>finance@contoso.com</td><td>Hide payroll alerts</td><td><span class="pill pill-bad">True</span></td><td></td><td>True</td><td>Deleted Items</td><td>Deletes messages; Moves to hidden folder (Deleted Items)</td></tr>
+</table>
+<h2 id="spo">SharePoint &amp; OneDrive</h2>
+<table>
+<tr><th>Site Collections</th><td>60</td></tr>
+<tr><th>Total Storage Used</th><td>245.6 GB</td></tr>
+<tr><th>Tenant Sharing Capability</th><td>ExternalUserSharingOnly</td></tr>
+<tr><th>OneDrive Sharing Capability</th><td>ExternalUserSharingOnly</td></tr>
+<tr><th>Anonymous ("Anyone") Sharing Enabled</th><td><span class="pill pill-warn">No</span> &middot; 1 anonymous-capable site(s)</td></tr>
+<tr><th>Anyone Link Max Expiration (days)</th><td>30</td></tr>
+<tr><th>Organization Link Max Expiration (days)</th><td>60</td></tr>
+<tr><th>External User Expiration Required / Days</th><td>True / 90</td></tr>
+<tr><th>Default Sharing Link Type</th><td>Internal</td></tr>
+<tr><th>Default Link Permission</th><td>View</td></tr>
+<tr><th>Sharing Domain Restriction Mode</th><td>None</td></tr>
+<tr><th>Allowed / Blocked Sharing Domains</th><td> / </td></tr>
+<tr><th>Unmanaged Sync Client Restricted</th><td><span class="pill pill-good">True</span> &middot; Block Mac sync: False</td></tr>
+<tr><th>Sync Allowed Domains / Excluded Extensions</th><td> / </td></tr>
+<tr><th>Unmanaged Device Access Policy</th><td>AllowFullAccess &middot; Block: False &middot; Limited: True &middot; Block download: False</td></tr>
+<tr><th>Legacy Auth Protocols Blocked</th><td>True</td></tr>
+</table>
+<p class="note">2 site(s) have no primary site collection owner/admin (showing up to 25 largest):</p>
+<table><tr><th>Site</th><th>URL</th><th>Sharing Capability</th><th>Storage (GB)</th></tr>
+<tr><td>Legacy Project</td><td>https://contoso.sharepoint.com/sites/legacy-project</td><td>ExternalUserSharingOnly</td><td>8.7</td></tr>
+<tr><td>Marketing Archive</td><td>https://contoso.sharepoint.com/sites/marketing-archive</td><td>ExternalUserAndGuestSharing</td><td>3.2</td></tr>
+</table>
+<p class="note">1 site(s) override the tenant-default sharing capability (showing up to 25, most permissive first):</p>
+<table><tr><th>Site</th><th>Owner</th><th>Sharing Capability</th><th>Storage (GB)</th></tr>
+<tr><td>HR Site <span class="note">(https://contoso.sharepoint.com/sites/hr)</span></td><td>jane@contoso.com</td><td>ExternalUserAndGuestSharing</td><td>12.4</td></tr>
+</table>
+<h2 id="teams">Microsoft Teams</h2>
+<table>
+<tr><th>Total Teams</th><td>28</td></tr>
+<tr><th>Public / Private</th><td>9 / 19</td></tr>
+<tr><th>MicrosoftTeams PowerShell available</th><td>True</td></tr>
+<tr><th>Meeting policies allowing anonymous join</th><td>1</td></tr>
+</table>
+<p class="note">External access / federation (Get-CsTenantFederationConfiguration):</p>
+<table>
+<tr><th>Allow federated users</th><td><span class="pill pill-warn">True</span></td></tr>
+<tr><th>Allow Teams consumer (personal accounts)</th><td>True</td></tr>
+<tr><th>Allowed domains</th><td></td></tr>
+<tr><th>Blocked domains</th><td>blocked.example</td></tr>
+</table>
+<p class="note">Guest access settings:</p>
+<table>
+<tr><th>Guest messaging - allow guest user</th><td>True</td></tr>
+<tr><th>Guest meeting - allow IP video / allow Meet Now / screen sharing</th><td>True / True / EntireScreen</td></tr>
+<tr><th>Guest calling - allow private calling</th><td>False</td></tr>
+</table>
+<p class="note">Meeting policies:</p><table><tr><th>Policy</th><th>Anonymous Join</th><th>Anonymous Start</th><th>Cloud Recording</th><th>Transcription</th><th>Auto Admitted Users</th><th>Meet Now</th><th>Screen Sharing</th></tr>
+<tr><td>Global</td><td>True</td><td>False</td><td>True</td><td>True</td><td>EveryoneInCompany</td><td>True</td><td>EntireScreen</td></tr>
+<tr><td>Restricted Meetings</td><td>False</td><td>False</td><td>False</td><td>False</td><td>EveryoneInCompany</td><td>True</td><td>SingleApplication</td></tr>
+</table>
+<p class="note">App permission policies:</p><table><tr><th>Policy</th><th>Microsoft Apps Type</th><th>Microsoft Apps</th><th>Third-party Apps Type</th><th>Third-party Apps</th><th>Custom Apps Type</th><th>Custom Apps</th></tr>
+<tr><td>Global</td><td>AllowedAppList</td><td>0d38933a-0bbd-41ca-9ebd-7f9d1e5e1e2a</td><td>AllowedAppList</td><td>0d38933a-0bbd-41ca-9ebd-7f9d1e5e1e2a</td><td>AllowedAppList</td><td></td></tr>
+</table>
+<h2 id="externalcollab">Cross-Tenant &amp; External Collaboration</h2>
+<p class="note">Cross-tenant access policy defaults/partners and Entra external collaboration (guest invite, guest role, email-verified join, legacy MSOL PowerShell).</p>
+<table>
+<tr><th>Guest invite setting</th><td>everyone</td></tr>
+<tr><th>Guest user role</th><td>Limited guest access (default)</td></tr>
+<tr><th>Email-verified users can join organisation</th><td>False</td></tr>
+<tr><th>Legacy MSOL PowerShell blocked</th><td>False</td></tr>
+<tr><th>Allowed cloud endpoints</th><td>microsoftonline.com</td></tr>
+</table>
+<p class="note">Default cross-tenant access policy (all external organisations unless a partner override exists):</p>
+<table>
+<tr><th>B2B collaboration inbound access</th><td><span class="pill pill-warn">allowed</span> &middot; 0 target(s)</td></tr>
+<tr><th>B2B collaboration outbound access</th><td>allowed &middot; 0 target(s)</td></tr>
+<tr><th>B2B direct connect inbound / outbound</th><td>blocked / allowed</td></tr>
+<tr><th>Inbound trust: MFA accepted</th><td>True</td></tr>
+<tr><th>Inbound trust: compliant device accepted</th><td>True</td></tr>
+<tr><th>Inbound trust: hybrid joined device accepted</th><td>False</td></tr>
+</table>
+<p class="note">Configured cross-tenant partners: 1</p>
+<table><tr><th>Partner Tenant</th><th>Inbound</th><th>Outbound</th><th>MFA Accepted</th><th>Compliant Device</th><th>Hybrid Joined</th></tr>
+<tr><td>22222222-3333-4444-5555-666666666666</td><td>allowed</td><td>allowed</td><td>True</td><td>True</td><td>False</td></tr>
+</table>
+<h2 id="devices">Devices &amp; Intune Compliance</h2>
+<table>
+<tr><th>Total devices (Entra)</th><td>64</td></tr>
+<tr><th>Enabled</th><td>60</td></tr>
+<tr><th>Entra compliant / managed</th><td>48 / 55</td></tr>
+<tr><th>Unmanaged devices</th><td>9</td></tr>
+<tr><th>Registered / Joined / Hybrid joined</th><td>22 / 28 / 11</td></tr>
+<tr><th>No sign-in in 90+ days or never</th><td>7</td></tr>
+</table>
+<table><tr><th>Platform</th><th>Devices</th></tr>
+<tr><td>Windows</td><td>40</td></tr>
+<tr><td>iOS</td><td>12</td></tr>
+<tr><td>macOS</td><td>7</td></tr>
+<tr><td>Android</td><td>5</td></tr>
+</table>
+<p class="note">Intune managed devices:</p>
+<table>
+<tr><th>Managed devices</th><td>55</td></tr>
+<tr><th>Compliant</th><td>51</td></tr>
+<tr><th>Non-compliant</th><td>2</td></tr>
+<tr><th>Other / unknown state</th><td>2</td></tr>
+<tr><th>Compliance rate</th><td><span class="pill pill-bad">92.7%</span></td></tr>
+</table>
+<table><tr><th>Ownership</th><th>Devices</th></tr>
+<tr><td>corporate</td><td>42</td></tr>
+<tr><td>personal</td><td>13</td></tr>
+</table>
+<p class="note">Non-compliant Intune devices (showing up to 50 of 2):</p>
+<table><tr><th>Device</th><th>User</th><th>Platform</th><th>Compliance</th><th>Last Sync</th><th>Managed By</th></tr>
+<tr><td>LAPTOP-042</td><td>tom@contoso.com</td><td>Windows</td><td><span class="pill pill-bad">noncompliant</span></td><td>2026-12-21T23:03:35Z</td><td>mdm</td></tr>
+<tr><td>IPAD-017</td><td>priya@contoso.com</td><td>iOS</td><td><span class="pill pill-bad">noncompliant</span></td><td>2026-12-19T04:03:35Z</td><td>mdm</td></tr>
+</table>
+<h2 id="auditgovernance">Audit Logging &amp; Governance</h2>
+<p class="note">Audit log configuration, Entra diagnostic settings, access reviews, access packages and group expiration settings.</p>
+<table>
+<tr><th>Unified audit log ingestion</th><td><span class="pill pill-good">True</span></td></tr>
+<tr><th>Audit log age limit (days)</th><td>90</td></tr>
+</table>
+<p class="note">Entra diagnostic settings:</p><table><tr><th>Name</th><th>Log Analytics Workspace</th><th>Event Hub</th><th>Storage Account</th><th>Enabled Logs</th></tr>
+<tr><td>sentinel-export</td><td>/subscriptions/0000/resourceGroups/rg-soc/providers/Microsoft.OperationalInsights/workspaces/law-soc</td><td></td><td></td><td>SignInLogs, AuditLogs</td></tr>
+</table>
+<p class="note">Access reviews: 2 definition(s), 1 in progress:</p>
+<table><tr><th>Review</th><th>Status</th><th>Scope</th><th>Reviewers</th><th>Duration (days)</th></tr>
+<tr><td>Quarterly Global Admin review</td><td>InProgress</td><td>/roleDefinitions/62e90394-69f5-4237-9190-012177145e10/members</td><td>2</td><td>14</td></tr>
+<tr><td>Guest access review</td><td>Completed</td><td>/groups/00000000-0000-0000-0000-000000000001/members</td><td>1</td><td>7</td></tr>
+</table>
+<p class="note">Access packages: 1</p>
+<table><tr><th>Package</th><th>Catalog</th><th>Hidden</th><th>Created</th></tr>
+<tr><td>Sales Team Access</td><td>General</td><td>False</td><td>2026-04-22T04:03:35Z</td></tr>
+</table>
+<table><tr><th>Group Governance Setting</th><th>Value</th></tr>
+<tr><td>Group expiration enabled (lifetime days)</td><td><span class="pill pill-good">Yes</span> &middot; 180</td></tr>
+<tr><td>Group creation restricted to selected group</td><td>True</td></tr>
+<tr><td>Guests can access groups</td><td>True</td></tr>
+<tr><td>Guests can be group owners</td><td>False</td></tr>
+</table>
+<h2 id="securescore">Secure Score - All Categories</h2>
+<table>
+<tr><th>Overall Secure Score</th><td>210.5 / 300 (70.2%)</td></tr>
+<tr><th>Score Snapshot Date</th><td>12/22/2026 04:03:35</td></tr>
+</table>
+<table><tr><th>Category</th><th>Score</th><th>Controls Tracked</th></tr>
+<tr><td>Identity</td><td><span class="pill pill-good">74%</span></td><td>20</td></tr>
+<tr><td>Device</td><td><span class="pill pill-warn">55.5%</span></td><td>10</td></tr>
+<tr><td>Apps</td><td><span class="pill pill-warn">62%</span></td><td>6</td></tr>
+<tr><td>Data</td><td><span class="pill pill-good">81%</span></td><td>8</td></tr>
+</table>
+<p class="note">Top unimplemented controls across all categories, ranked by points available:</p>
+<table><tr><th>Category</th><th>Control</th><th>Description</th><th>Current</th><th>Max</th><th>Points Available</th></tr>
+<tr><td>Identity</td><td>MFARegistrationV2</td><td>Ensure all users can complete MFA registration</td><td>2</td><td>10</td><td>8</td></tr>
+<tr><td>Device</td><td>DeviceComplianceV2</td><td>Ensure device compliance</td><td>1</td><td>8</td><td>7</td></tr>
+<tr><td>Apps</td><td>AppConsentPolicy</td><td>Restrict user consent to verified publishers</td><td>1.5</td><td>6</td><td>4.5</td></tr>
+<tr><td>Data</td><td>DLPEnabled</td><td>Enable data loss prevention policies</td><td>2</td><td>5</td><td>3</td></tr>
+</table>
+<h2 id="usersettings">User Settings</h2>
+<p class="note">Mirrors the Entra admin center &rarr; Users &rarr; User settings blade. Amber flags a permissive default Microsoft recommends reviewing.</p>
+<table>
+<tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Users can register applications</td><td><span class="pill pill-warn">True</span></td></tr>
+<tr><td>Users can create security groups</td><td><span class="pill pill-warn">True</span></td></tr>
+<tr><td>Users can create Microsoft 365 groups</td><td><span class="pill pill-warn">True</span></td></tr>
+<tr><td>Users can create tenants</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Users can read other users' full profiles</td><td><span class="pill pill-warn">True</span></td></tr>
+<tr><td>Admins can use Self-Service Password Reset</td><td><span class="pill pill-good">True</span></td></tr>
+<tr><td>Guest invite setting</td><td>everyone</td></tr>
+<tr><td>Email-verified users can join org</td><td><span class="pill pill-good">False</span></td></tr>
+<tr><td>Legacy MSOL PowerShell blocked</td><td><span class="pill pill-warn">False</span></td></tr>
+</table>
+<h2 id="drift">Change Since Last Run</h2>
+<div class="skipped">Sample report - drift comparison is disabled in sample mode and no snapshot was written.</div>
+</main>
+<footer>Generated 2026-12-22 04:03:35 &middot; Get-TenantConfigReport.ps1</footer>
+</body>
+</html>
+
