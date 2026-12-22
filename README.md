@@ -383,7 +383,48 @@ TenantReport_contoso_20260915-143000/
 
 ---
 
+## 🧹 Companion script: `Invoke-TenantCleanup.ps1`
 
+The report tells you what a tenant looks like; this script acts on the two findings that cost the most money and the most risk:
+
+- **Disabled users still consuming licenses** — wasted spend, every month
+- **Enabled accounts with no sign-in for N days** — attack surface
+- **Guest accounts with no sign-in for N days** — attack surface
+
+It is a **dry run by default**. Nothing is modified unless `-Execute` is supplied, and even then only the categories you opt into.
+
+```powershell
+# Dry run — builds a full plan, changes nothing, authenticates read-only
+.\Invoke-TenantCleanup.ps1
+
+# Reclaim licenses from disabled accounts
+.\Invoke-TenantCleanup.ps1 -RemoveLicenseFromDisabled -Execute
+
+# Conservative stale-account run against an MSP customer tenant
+.\Invoke-TenantCleanup.ps1 -TenantId 'contoso.onmicrosoft.com' -DisableStaleAccounts `
+    -StaleDays 120 -MaxActions 10 -Execute
+
+# Reverse a previous run
+.\Invoke-TenantCleanup.ps1 -Undo '.\TenantCleanup_contoso_20261222-101500\CleanupManifest.json' -Execute
+```
+
+**Output:** `CleanupPlan.csv` · `CleanupPlan.md` · `CleanupManifest.json` (undo) · `CleanupLog.txt`
+
+Safety rails, all on by default:
+
+| Rail | Behaviour |
+|---|---|
+| Privileged accounts | Any holder of a directory role is never modified. If roles cannot be enumerated, execution is refused rather than guessed |
+| Signed-in account | Never modified |
+| New accounts | Anything created within `-MinAgeDays` (default 30) is skipped |
+| Hybrid-synced | Skipped for disable actions — AAD Connect would just re-enable them — and flagged instead |
+| Break-glass names | `*breakglass*`, `*emergency*`, `*break-fix*` are flagged for manual review |
+| Blast radius | `-MaxActions` (default 50) aborts the run if exceeded; override with `-Force` |
+| Confirmation | One interactive `APPLY` prompt before any change; `-Force` skips it |
+| Read-only dry run | Dry runs authenticate with read-only scopes, so they cannot mutate by construction |
+| Undo | Every applied action is written to `CleanupManifest.json`; `-Undo` replays it in reverse |
+
+`SignInActivity` needs Entra ID P1/P2 or an E3/E5 SKU. Where it is unavailable, the sign-in-based categories are skipped with a warning rather than treating every account as stale. Licenses assigned through group membership cannot be removed by `assignLicense`; those users are reported so the group membership can be changed instead.
 
 ---
 
