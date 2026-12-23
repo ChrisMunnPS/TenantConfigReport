@@ -68,7 +68,11 @@ It pulls from **four sources** — **Microsoft Graph (Entra ID)**, **Microsoft S
 - 📁 **SharePoint / OneDrive depth** — anonymous ("Anyone") sharing state, link expiration, external user expiration, domain restrictions, unmanaged sync and unmanaged-device access settings, plus ownerless sites when owner data is returned
 - 🩹 **Fails gracefully** — missing module or blocked connection skips that section and logs a warning instead of aborting
 - 🏢 **MSP-friendly** — `-TenantId` switches target tenant without reinstalling anything
-- 📤 **Three output formats** from a single data pull — HTML, Markdown, PDF (via headless Edge, no extra dependency)
+- 📤 **Multiple output formats** from a single data pull — HTML, Markdown, PDF (via headless Edge, no extra dependency), plus optional CSV and JSON exports (`-ExportCsv`, `-ExportJson`)
+- 🩺 **Findings & Remediation** — every narrative check becomes a flat status table (Critical / Warning / OK) with concrete remediation guidance, summarised on the dashboard and in the HTML/Markdown reports
+- 🔎 **Search & sort the HTML report** — filter every table from one search box and click any column heading to sort (numeric-aware), all offline with no external dependencies
+- 🎚️ **Configurable thresholds** — tune stale account/device days, license near-limit %, app credential warning/critical days, subscription lifecycle warning days and MFA/Secure Score bands from the command line
+- 🧬 **Richer per-object drift** — alongside metric changes, run-over-run comparison lists specific objects added or removed (Global Admins, Conditional Access policies, permanent role assignments, risky users, app credentials, external forwarding, non-compliant devices, DMARC gaps, anonymous-sharing and ownerless sites)
 - 🧾 **Full audit trail** — every collection failure is recorded and shown in the report itself, not just the console
 - 🧪 **Sample mode** — `-Sample` renders a complete report from built-in fictitious data with no tenant connection, credentials or modules needed — ideal for previews and demos
 
@@ -288,6 +292,15 @@ No further setup needed — required modules are checked and installed to `Curre
 
 # Preview the full report using built-in fictitious sample data — no sign-in, no tenant connection
 .\Get-TenantConfigReport.ps1 -Sample -SkipPdf
+
+# Also export findings/remediation as CSV and the full data as JSON
+.\Get-TenantConfigReport.ps1 -ExportCsv -ExportJson
+
+# Tune thresholds (stricter MFA target, shorter stale-account window, 60-day credential warning)
+.\Get-TenantConfigReport.ps1 -MfaGoodPercent 95 -StaleAccountDays 60 -AppCredentialWarnDays 60 -AppCredentialCriticalDays 14
+
+# Sample report exercising the new exports and thresholds end to end
+.\Get-TenantConfigReport.ps1 -Sample -SkipPdf -ExportCsv -ExportJson -MfaGoodPercent 95
 ```
 
 You'll be prompted to sign in once per connected service (up to three times: Graph, Exchange Online, SharePoint Online).
@@ -306,6 +319,18 @@ You'll be prompted to sign in once per connected service (up to three times: Gra
 | `-MaxInboxRuleScan` | int | `500` | Maximum number of mailboxes to scan for inbox rules (one `Get-InboxRule` call per mailbox); truncation is recorded as a warning |
 | `-Redact` | switch | off | Redacts possible sensitive information. Useful when sharing reports outside of IT. Covers users, groups, admin roles, PIM principals, app names, mailbox addresses, forwarding targets, domains, risky users/sign-ins, SharePoint site owners, devices, group-licensing users, partner tenant IDs and diagnostic resource IDs |
 | `-Sample` | switch | off | Generate the report from built-in fictitious data instead of connecting to a tenant. No credentials/modules needed, drift snapshots are skipped, and the output is clearly marked as a sample report |
+| `-ExportCsv` | switch | off | Also write `TenantReport.csv` — the findings list with Status, Section, Check, Detail and Remediation columns |
+| `-ExportJson` | switch | off | Also write `TenantReport.json` — the complete report data (including `Findings` and effective `Meta.Thresholds`) |
+| `-StaleAccountDays` | int | `90` | Enabled accounts with no sign-in in this many days or more are counted as stale |
+| `-StaleDeviceDays` | int | `90` | Devices with no sign-in in this many days or more (or never) are counted as stale |
+| `-LicenseNearLimitPercent` | int | `90` | License SKUs at or above this percentage consumed are flagged near limit |
+| `-AppCredentialWarnDays` | int | `90` | Credentials expiring within this many days are listed as action required |
+| `-AppCredentialCriticalDays` | int | `30` | Credentials expiring within this many days are flagged urgent; must be less than `-AppCredentialWarnDays` |
+| `-SubscriptionExpiryWarnDays` | int | `90` | Subscriptions with a lifecycle action due within this many days are flagged |
+| `-MfaGoodPercent` | int | `90` | MFA capable / registered coverage at or above which coverage is healthy |
+| `-MfaWarnPercent` | int | `60` | Coverage below this is flagged critical; must be less than `-MfaGoodPercent` |
+| `-SecureScoreGoodPercent` | int | `70` | Overall Secure Score at or above which the score is healthy |
+| `-SecureScoreWarnPercent` | int | `40` | Overall Secure Score below this is flagged critical; must be less than `-SecureScoreGoodPercent` |
 
 ---
 
@@ -315,10 +340,10 @@ You'll be prompted to sign in once per connected service (up to three times: Gra
 |---|---|
 | 🏢 Tenant & Domains | Display name, tenant ID, default domain, verified domains, hybrid sync status |
 | 🌐 Domain Email Authentication | SPF (`-all` / `~all` / missing / multiple), DMARC policy (`reject` / `quarantine` / `p=none` / missing) and DKIM selectors for each customer-owned verified domain (uses public DNS) |
-| 👥 Users | Total/enabled/disabled, guest vs member, cloud-only vs hybrid, licensed vs not, stale (90d+) accounts, full per-user table |
+| 👥 Users | Total/enabled/disabled, guest vs member, cloud-only vs hybrid, licensed vs not, stale accounts (`-StaleAccountDays`, default 90d+), full per-user table |
 | 👨‍👩‍👧 Groups | Counts by type (M365 / Security / Mail-Enabled Security / Distribution / Dynamic), ownerless groups flagged |
-| 📜 Licenses | SKU consumption vs available, near-exhaustion (≥90%) flagged |
-| 🧾 Licensing Intelligence | Entra ID P1/P2, Defender for Office 365 P1/P2 and Intune detection from enabled service plans, group-based licensing assignment errors, trial/subscription lifecycle dates and items due within 90 days |
+| 📜 Licenses | SKU consumption vs available, near-exhaustion flagged (`-LicenseNearLimitPercent`, default ≥90%) |
+| 🧾 Licensing Intelligence | Entra ID P1/P2, Defender for Office 365 P1/P2 and Intune detection from enabled service plans, group-based licensing assignment errors, trial/subscription lifecycle dates and items due within `-SubscriptionExpiryWarnDays` (default 90 days) |
 | 🛡️ Admin Roles | Every privileged role and its members; Global Admin count flagged outside the recommended 2–4 range |
 | 🎭 Privileged Access (PIM) | Permanent, time-bound, activated and eligible role assignments; permanent Global Admins flagged. Eligible assignments need Entra ID P2 — active/permanent data is still reported without it |
 | 🚦 Conditional Access | Every policy, state, target users/apps, grant controls |
@@ -326,7 +351,7 @@ You'll be prompted to sign in once per connected service (up to three times: Gra
 | 🔐 Authentication Methods & Password Protection | Per-method policy state and include/exclude targets, MFA/passwordless/SSPR registration coverage, method usage, smart lockout and banned-password settings (custom list count only). Tenant-level SSPR scope is not exposed by supported Graph and is noted in the report |
 | 🕵️ Risky Users & Sign-ins | Identity Protection risky users by risk level/state, risky sign-ins with IP/location/status (risky sign-ins need Entra ID P2 and are skipped independently if unavailable) |
 | 🧩 Applications | App registrations ranked by requested permission count — highest-risk apps surface first |
-| 🔐 App Credentials | Client secrets and certificates that are expired, expire within 30/60/90 days, or have no expiry set — sorted most urgent first |
+| 🔐 App Credentials | Client secrets and certificates that are expired, expire within the warning window (`-AppCredentialWarnDays`, default 90 days, split into critical/mid/warn buckets from `-AppCredentialCriticalDays`), or have no expiry set — sorted most urgent first |
 | 📧 Exchange Online | Mailbox counts by type, mail flow (transport) rules, inbound/outbound connectors |
 | 🛡️ Exchange Security Baseline | Unified audit log config, anti-phish, anti-spam, malware, Safe Links, Safe Attachments, DKIM signing config per domain, sharing policies and outbound spam policies. Each cmdlet is collected independently when Exchange Online is connected |
 | 📬 Mailbox Forwarding & Inbox Rules | Mailboxes with forwarding (external vs internal), plus inbox rules that forward/redirect externally, delete messages, or move them to hidden folders. Inbox rule scan is capped by `-MaxInboxRuleScan` |
@@ -353,10 +378,18 @@ All scopes are **read-only**. Exchange Online and SharePoint Online connections 
 
 ```
 TenantReport_contoso_20260915-143000/
-├── TenantReport.html   ← dashboard + full detail, open in any browser
+├── TenantReport.html   ← dashboard + findings/remediation + full detail, searchable/sortable tables
 ├── TenantReport.md     ← same content + full per-user table, good for wikis/diffs
-└── TenantReport.pdf    ← client-ready export (skipped if Edge isn't found)
+├── TenantReport.pdf    ← client-ready export (skipped if Edge isn't found)
+├── TenantReport.csv    ← optional (-ExportCsv): findings and remediation guidance
+└── TenantReport.json   ← optional (-ExportJson): complete report data incl. Findings and Thresholds
 ```
+
+The HTML report includes a **Findings & Remediation** section (linked from the nav) with status pills, detail and suggested remediation for every check that drives the executive summary. The search toolbar filters all tables case-insensitively across the page, and any table whose first row is all `<th>` headings (all detail tables, the findings table, and the drift tables) is click-to-sort with a visual sort indicator. Both work offline with inline JavaScript only.
+
+Threshold values are recorded in `Meta.Thresholds` and echoed in the report's Findings detail text (and in the JSON export) so runs are self-describing.
+
+Drift snapshots in `.trc-history\<tenantId>.json` now also record per-object arrays (admin members, Conditional Access policies, permanent privileged assignments, risky users, app credentials needing action, external forwarding, non-compliant devices, DMARC gaps, anonymous-sharing sites, ownerless sites). When both the previous and current snapshot carry an array, the Change Since Last Run section adds a **Per-object changes** table listing Added/Removed objects; older snapshots without these arrays remain compatible and simply report metric changes.
 
 ---
 

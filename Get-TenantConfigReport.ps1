@@ -20,9 +20,20 @@
     in the report rather than aborting the whole run.
 
     Output is written to a timestamped folder:
-        TenantReport.html   - dashboard + detail sections, styled, with anchor navigation
+        TenantReport.html   - dashboard + detail sections, styled, with anchor navigation and
+                              client-side table search / click-to-sort
         TenantReport.md     - the same content in Markdown
         TenantReport.pdf    - the HTML rendered to PDF via headless Microsoft Edge
+        TenantReport.csv    - optional (-ExportCsv) findings and remediation guidance as CSV
+        TenantReport.json   - optional (-ExportJson) the complete report data as JSON
+
+    Every check that drives the executive summary is also listed in a Findings & Remediation table
+    with suggested remediation guidance. Thresholds for stale accounts/devices, license capacity,
+    app credential expiry, subscription lifecycle and MFA/Secure Score bands can be tuned with the
+    -StaleAccountDays, -StaleDeviceDays, -LicenseNearLimitPercent, -AppCredentialWarnDays,
+    -AppCredentialCriticalDays, -SubscriptionExpiryWarnDays, -MfaGoodPercent, -MfaWarnPercent,
+    -SecureScoreGoodPercent and -SecureScoreWarnPercent parameters (or stored in a report's
+    Meta.Thresholds block).
 
 .PARAMETER OutputPath
     Folder to create the timestamped report folder in. Defaults to the current directory.
@@ -56,6 +67,53 @@
     written, and the output is clearly marked as a SAMPLE REPORT. Useful for previewing the
     dashboard and every section before running against a real tenant.
 
+.PARAMETER ExportCsv
+    Also writes TenantReport.csv into the output folder - the findings list with Status, Section,
+    Check, Detail and Remediation columns.
+
+.PARAMETER ExportJson
+    Also writes TenantReport.json into the output folder - the complete report data structure
+    (including Findings and the effective Thresholds) for automation or downstream processing.
+
+.PARAMETER StaleAccountDays
+    Enabled user accounts with no sign-in in at least this many days are counted as stale.
+    Default 90.
+
+.PARAMETER StaleDeviceDays
+    Devices with no sign-in in at least this many days (or never) are counted as stale.
+    Default 90.
+
+.PARAMETER LicenseNearLimitPercent
+    License SKUs at or above this percentage of consumed seats are flagged as near limit.
+    Default 90.
+
+.PARAMETER AppCredentialWarnDays
+    Client secrets and certificates expiring within this many days are listed as action required.
+    Must be greater than -AppCredentialCriticalDays. Default 90.
+
+.PARAMETER AppCredentialCriticalDays
+    Credentials expiring within this many days are flagged as urgent (critical). Must be less than
+    -AppCredentialWarnDays. Default 30.
+
+.PARAMETER SubscriptionExpiryWarnDays
+    Subscriptions with a lifecycle action due within this many days are flagged. Default 90.
+
+.PARAMETER MfaGoodPercent
+    Percentage of users MFA capable / registered at or above which coverage is considered healthy.
+    Must be greater than -MfaWarnPercent. Default 90.
+
+.PARAMETER MfaWarnPercent
+    Percentage of users MFA capable / registered below which coverage is flagged critical. Must be
+    less than -MfaGoodPercent. Default 60.
+
+.PARAMETER SecureScoreGoodPercent
+    Overall Secure Score percentage at or above which the score is considered healthy. Must be
+    greater than -SecureScoreWarnPercent. Default 70.
+
+.PARAMETER SecureScoreWarnPercent
+    Overall Secure Score percentage below which the score is flagged critical. Must be less than
+    -SecureScoreGoodPercent. Default 40.
+
 .EXAMPLE
     .\Get-TenantConfigReport.ps1
 
@@ -81,6 +139,11 @@
 
     Generates a full sample report from built-in fictitious data without connecting to any tenant.
 
+.EXAMPLE
+    .\Get-TenantConfigReport.ps1 -Sample -SkipPdf -ExportCsv -ExportJson -MfaGoodPercent 95 -StaleAccountDays 60
+
+    Generates a sample report with CSV/JSON exports and tighter MFA and stale-account thresholds.
+
 .NOTES
     Requires (installed automatically if missing, with confirmation):
         Microsoft.Graph.Authentication, Microsoft.Graph.Users, Microsoft.Graph.Groups,
@@ -89,10 +152,16 @@
         ExchangeOnlineManagement   (unless -SkipExchange)
         PnP.PowerShell             (unless -SkipSharePoint)
 
+        Optional for full coverage: MicrosoftTeams (Teams federation/meeting policies) and
+        Az.Accounts + Az.Monitor with Azure RBAC (Entra diagnostic settings). If absent, the
+        affected checks are skipped with an explanatory note or warning.
+
     Sign in with an account holding Global Reader (read-only, recommended) or Global Admin.
     Graph scopes requested: Organization.Read.All, User.Read.All, Group.Read.All,
     RoleManagement.Read.Directory, Policy.Read.All, Reports.Read.All, Application.Read.All,
-    AuditLog.Read.All, Directory.Read.All, SecurityEvents.Read.All
+    AuditLog.Read.All, Directory.Read.All, SecurityEvents.Read.All,
+    IdentityRiskyUser.Read.All, Device.Read.All, DeviceManagementManagedDevices.Read.All,
+    AccessReview.Read.All, EntitlementManagement.Read.All
 
     Domain authentication checks use Resolve-DnsName against public DNS, so the machine running the
     report needs outbound DNS access.
@@ -126,7 +195,53 @@ param(
     [switch]$Redact,
 
     [Parameter()]
-    [switch]$Sample
+    [switch]$Sample,
+
+    [Parameter()]
+    [switch]$ExportCsv,
+
+    [Parameter()]
+    [switch]$ExportJson,
+
+    [Parameter()]
+    [ValidateRange(1, 3650)]
+    [int]$StaleAccountDays = 90,
+
+    [Parameter()]
+    [ValidateRange(1, 3650)]
+    [int]$StaleDeviceDays = 90,
+
+    [Parameter()]
+    [ValidateRange(1, 100)]
+    [int]$LicenseNearLimitPercent = 90,
+
+    [Parameter()]
+    [ValidateRange(2, 3650)]
+    [int]$AppCredentialWarnDays = 90,
+
+    [Parameter()]
+    [ValidateRange(1, 3649)]
+    [int]$AppCredentialCriticalDays = 30,
+
+    [Parameter()]
+    [ValidateRange(1, 3650)]
+    [int]$SubscriptionExpiryWarnDays = 90,
+
+    [Parameter()]
+    [ValidateRange(1, 100)]
+    [int]$MfaGoodPercent = 90,
+
+    [Parameter()]
+    [ValidateRange(0, 99)]
+    [int]$MfaWarnPercent = 60,
+
+    [Parameter()]
+    [ValidateRange(1, 100)]
+    [int]$SecureScoreGoodPercent = 70,
+
+    [Parameter()]
+    [ValidateRange(0, 99)]
+    [int]$SecureScoreWarnPercent = 40
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,9 +254,21 @@ if (-not (Test-Path -Path $modulePath)) {
 Import-Module -Name $modulePath -Force -ErrorAction Stop
 
 $invokeParams = @{
-    OutputPath       = $OutputPath
-    MaxInboxRuleScan = $MaxInboxRuleScan
-    Redact           = $Redact
+    OutputPath                 = $OutputPath
+    MaxInboxRuleScan           = $MaxInboxRuleScan
+    Redact                     = $Redact
+    ExportCsv                  = $ExportCsv
+    ExportJson                 = $ExportJson
+    StaleAccountDays           = $StaleAccountDays
+    StaleDeviceDays            = $StaleDeviceDays
+    LicenseNearLimitPercent    = $LicenseNearLimitPercent
+    AppCredentialWarnDays      = $AppCredentialWarnDays
+    AppCredentialCriticalDays  = $AppCredentialCriticalDays
+    SubscriptionExpiryWarnDays = $SubscriptionExpiryWarnDays
+    MfaGoodPercent             = $MfaGoodPercent
+    MfaWarnPercent             = $MfaWarnPercent
+    SecureScoreGoodPercent     = $SecureScoreGoodPercent
+    SecureScoreWarnPercent     = $SecureScoreWarnPercent
 }
 if ($TenantId) { $invokeParams['TenantId'] = $TenantId }
 if ($SkipExchange) { $invokeParams['SkipExchange'] = $true }
