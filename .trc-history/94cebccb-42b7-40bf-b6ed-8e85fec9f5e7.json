@@ -1,5 +1,5 @@
 ﻿{
-    "CapturedAt":  "2026-12-22 03:23:08",
+    "CapturedAt":  "2026-12-23 04:28:40",
     "GlobalAdminCount":  3,
     "ConditionalAccessTotal":  8,
     "SecureScorePercent":  36.5,
@@ -9,5 +9,63 @@
     "AppCredsActionRequired":  1,
     "ExternalMailForwarding":  null,
     "PermanentPrivilegedAssignments":  5,
-    "DomainsWithoutDmarcEnforcement":  0
+    "DomainsWithoutDmarcEnforcement":  0,
+    "RiskyUsersAtRisk":  0,
+    "RiskyUsersConfirmedCompromised":  0,
+    "AuthMethodsMfaRegisteredPercent":  0,
+    "ExchangeAuditLogEnabled":  null,
+    "ExchangeSafeLinksEnabledCount":  null,
+    "TeamsTotal":  0,
+    "DevicesTotal":  10,
+    "NonCompliantDevices":  0,
+    "AccessReviewCount":  0,
+    "ActiveAccessReviews":  0,
+    "AccessPackageCount":  0,
+    "GroupLicenseErrorCount":  0,
+    "SubscriptionsExpiringSoon":  0,
+    "AnonymousSharingSites":  null,
+    "OwnerlessSites":  null,
+    "GlobalAdminMembers":  [
+                               "Break Glass 1",
+                               "Break Glass 2",
+                               "Chris Munn"
+                           ],
+    "AllAdminRoleMembers":  [
+                                "Attribute Assignment Reader|Chris Munn - Gmail",
+                                "Global Administrator|Break Glass 1",
+                                "Global Administrator|Break Glass 2",
+                                "Global Administrator|Chris Munn"
+                            ],
+    "ConditionalAccessPolicies":  [
+                                      "Block access to Office365 apps for users with insider risk (p2) [enabledForReportingButNotEnforced]",
+                                      "Block access to Office365 apps for users with insider risk [enabled]",
+                                      "Block legacy authentication [enabled]",
+                                      "Block MFA Registration for Risky Users (P2) [enabled]",
+                                      "Block SIgn-in Risk [enabled]",
+                                      "Require multifactor authentication for all users [enabled]",
+                                      "Require Phish Resistant MFA for Admins [enabled]",
+                                      "Terms of Use - UK [enabled]"
+                                  ],
+    "PermanentPrivilegedAssignmentKeys":  [
+                                              "Attribute Assignment Reader|Chris Munn - Gmail",
+                                              "Directory Readers|Direct a6d846f7-8d2b-49d0-8317-cd51e8a74be1",
+                                              "Global Administrator|Break Glass 1",
+                                              "Global Administrator|Break Glass 2",
+                                              "Helpdesk Administrator|Chris Munn - Gmail"
+                                          ],
+    "RiskyUserNames":  [
+
+                       ],
+    "AppCredentialKeys":  [
+                              "Demo App|Client secret|SC300 lab secret|2027-01-05"
+                          ],
+    "ExternalForwardingKeys":  null,
+    "NonCompliantDeviceNames":  [
+
+                                ],
+    "DomainsWithoutDmarcKeys":  [
+
+                                ],
+    "AnonymousSharingSiteUrls":  null,
+    "OwnerlessSiteKeys":  null
 }
