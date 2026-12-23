@@ -31,3 +31,16 @@
   .warnings h3 { margin-top: 0; font-size: 14px; color: var(--bad); }
   .warnings ul { margin: 6px 0 0 0; padding-left: 18px; font-size: 13px; }
   footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; padding: 12px 14px; margin: 0 0 18px 0; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+  .toolbar input[type="search"] { flex: 1 1 320px; min-width: 220px; padding: 8px 12px; font-size: 13px; border: 1px solid var(--panel-border); border-radius: 8px; color: var(--text); }
+  .toolbar input[type="search"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .toolbar button { padding: 8px 14px; font-size: 13px; border: 1px solid var(--panel-border); border-radius: 8px; background: #f8fafc; color: var(--text); cursor: pointer; }
+  .toolbar button:hover { background: #e2e8f0; }
+  .search-summary { font-size: 12px; color: var(--muted); }
+  table.sortable th.sortable-header { cursor: pointer; user-select: none; }
+  table.sortable th.sortable-header:hover { color: var(--text); background: #eef2f7; }
+  table.sortable th.sortable-header[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
+  table.sortable th.sortable-header[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
+  table.findings td:last-child { color: #334155; }
+  .pill-neutral { background: #e2e8f0; color: #475569; }
+  @media print { .toolbar, .no-print { display: none !important; } nav { display: none; } }

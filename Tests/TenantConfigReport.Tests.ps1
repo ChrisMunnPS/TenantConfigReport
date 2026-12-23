@@ -309,9 +309,47 @@ Describe 'New-HtmlReport' {
     }
 
     It 'includes all navigation anchors' {
-        foreach ($anchor in @('dashboard','tenant','domainauth','users','groups','licenses','licenseintelligence','roles','pim','ca','mfa','authmethods','riskyusers','apps','appcreds','exo','exosecurity','mailforwarding','spo','teams','externalcollab','devices','auditgovernance','securescore','usersettings','drift')) {
+        foreach ($anchor in @('dashboard','findings','tenant','domainauth','users','groups','licenses','licenseintelligence','roles','pim','ca','mfa','authmethods','riskyusers','apps','appcreds','exo','exosecurity','mailforwarding','spo','teams','externalcollab','devices','auditgovernance','securescore','usersettings','drift')) {
             $script:html | Should -Match "id=`"$anchor`""
         }
+    }
+
+    It 'renders Findings & Remediation with statuses and guidance' {
+        $script:html | Should -Match '<h2 id="findings">Findings &amp; Remediation</h2>'
+        $script:html | Should -Match '<a href="#findings">Findings</a>'
+        $script:html | Should -Match 'Admins without MFA'
+        $script:html | Should -Match 'Require phishing-resistant MFA'
+        $script:html | Should -Match 'Assign at least two owners to every Microsoft 365 group'
+        $script:html | Should -Match 'pill-bad'
+    }
+
+    It 'includes the table search toolbar and client-side search/sort script' {
+        $script:html | Should -Match 'id="tableSearch"'
+        $script:html | Should -Match 'id="clearSearch"'
+        $script:html | Should -Match 'id="searchSummary"'
+        $script:html | Should -Match '<script>'
+        $script:html | Should -Match 'sortable-header'
+        $script:html | Should -Match 'aria-sort'
+        $script:html | Should -Match "addEventListener\('click', sortByColumn\)"
+        $script:html | Should -Match "querySelectorAll\('table'\)"
+    }
+
+    It 'uses custom thresholds from Meta.Thresholds in cards, tables and findings' {
+        $data = New-MockReportData
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{
+            StaleAccountDays = 30; StaleDeviceDays = 45; LicenseNearLimitPercent = 80
+            AppCredentialWarnDays = 45; AppCredentialCriticalDays = 10; SubscriptionExpiryWarnDays = 30
+            MfaGoodPercent = 75; MfaWarnPercent = 50; SecureScoreGoodPercent = 80; SecureScoreWarnPercent = 60
+        }) -Force
+        $html = New-HtmlReport -Data $data
+        $html | Should -Match 'Stale Accounts \(30d\+\)'
+        $html | Should -Match 'App Credentials &le;45d'
+        $html | Should -Match 'Expiring within 10 days'
+        $html | Should -Match 'No sign-in in 30\+ days'
+        $html | Should -Match 'No sign-in in 45\+ days or never'
+        $html | Should -Match 'due for lifecycle action within 30 days'
+        $html | Should -Match 'target at least 75%'
+        $html | Should -Match 'target at least 80%'
     }
 
     It 'renders every nav link to a matching section id' {
@@ -540,6 +578,28 @@ Describe 'New-HtmlReport' {
         $html = New-HtmlReport -Data $data
         $html | Should -Not -Match '<script>alert'
     }
+
+    It 'renders per-object drift changes and still notes when only metrics changed' {
+        $data = New-MockReportData
+        $data.Drift = [PSCustomObject]@{
+            PreviousCapturedAt = '2026-08-01 10:00:00'
+            Changes            = @('Global Admins: 3 -> 4')
+            ObjectChanges      = @(
+                [PSCustomObject]@{ Area = 'Global Administrator member'; ChangeType = 'Added'; Object = 'New Admin' }
+                [PSCustomObject]@{ Area = 'Risky user'; ChangeType = 'Removed'; Object = 'Old Risky' }
+            )
+        }
+        $html = New-HtmlReport -Data $data
+        $html | Should -Match 'Per-object changes compared against the run captured 2026-08-01 10:00:00'
+        $html | Should -Match 'New Admin'
+        $html | Should -Match 'Old Risky'
+        $html | Should -Match 'Global Administrator member'
+
+        $data2 = New-MockReportData
+        $data2.Drift = [PSCustomObject]@{ PreviousCapturedAt = '2026-08-01 10:00:00'; Changes = @(); ObjectChanges = @() }
+        $html2 = New-HtmlReport -Data $data2
+        $html2 | Should -Match 'No change in tracked metrics or objects since the run captured 2026-08-01 10:00:00'
+    }
 }
 
 Describe 'New-MarkdownReport' {
@@ -581,6 +641,46 @@ Describe 'New-MarkdownReport' {
         $md | Should -Match 'Priya Nair'
         $md | Should -Match 'alice@contoso\.com'
         $md | Should -Match 'AppConsentPolicy'
+    }
+
+    It 'renders Findings & Remediation as a Markdown table' {
+        $script:md | Should -Match '## Findings & Remediation'
+        $script:md | Should -Match '\| Status \| Section \| Check \| Detail \| Remediation \|'
+        $script:md | Should -Match 'Admins without MFA'
+        $script:md | Should -Match 'Require phishing-resistant MFA'
+        $script:md | Should -Match 'Assign at least two owners to every Microsoft 365 group'
+    }
+
+    It 'uses custom thresholds in Markdown labels' {
+        $data = New-MockReportData
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{
+            StaleAccountDays = 30; StaleDeviceDays = 45; LicenseNearLimitPercent = 80
+            AppCredentialWarnDays = 45; AppCredentialCriticalDays = 10; SubscriptionExpiryWarnDays = 30
+            MfaGoodPercent = 75; MfaWarnPercent = 50; SecureScoreGoodPercent = 80; SecureScoreWarnPercent = 60
+        }) -Force
+        $md = New-MarkdownReport -Data $data
+        $md | Should -Match 'Stale 30d\+'
+        $md | Should -Match 'Expiring within 10 days'
+        $md | Should -Match 'Healthy \(>45 days\)'
+        $md | Should -Match 'No sign-in in 45\+ days or never'
+        $md | Should -Match 'due for lifecycle action within 30 days'
+        $md | Should -Match 'target at least 75%'
+    }
+
+    It 'renders per-object drift changes when present' {
+        $data = New-MockReportData
+        $data.Drift = [PSCustomObject]@{
+            PreviousCapturedAt = '2026-08-01 10:00:00'
+            Changes            = @('Global Admins: 3 -> 4')
+            ObjectChanges      = @(
+                [PSCustomObject]@{ Area = 'Global Administrator member'; ChangeType = 'Added'; Object = 'New Admin' }
+                [PSCustomObject]@{ Area = 'Risky user'; ChangeType = 'Removed'; Object = 'Old Risky' }
+            )
+        }
+        $md = New-MarkdownReport -Data $data
+        $md | Should -Match 'Per-object changes compared against the run captured 2026-08-01 10:00:00'
+        $md | Should -Match '\| Global Administrator member \| Added \| New Admin \|'
+        $md | Should -Match '\| Risky user \| Removed \| Old Risky \|'
     }
 }
 
@@ -827,6 +927,43 @@ Describe 'Get-DriftComparison' {
         $cur  = [PSCustomObject]@{ CapturedAt = '2026-09-01'; GlobalAdminCount = 3; ConditionalAccessTotal = 3; SecureScorePercent = 72; LicensesNearLimit = 0; UserTotal = 150; MfaPercent = 80 }
         $drift = Get-DriftComparison -Previous $prev -Current $cur
         $drift.Changes | Should -Be @('Secure Score: 70% -> 72%')
+        $drift.ObjectChanges.Count | Should -Be 0
+    }
+
+    It 'reports per-object additions and removals when both snapshots contain arrays' {
+        $prev = [PSCustomObject]@{
+            CapturedAt = '2026-08-01'
+            GlobalAdminMembers = @('Alice', 'Bob')
+            RiskyUserNames = @('Old Risky')
+            ConditionalAccessPolicies = @('Require MFA [enabled]')
+        }
+        $cur = [PSCustomObject]@{
+            CapturedAt = '2026-09-01'
+            GlobalAdminMembers = @('Bob', 'Carol')
+            RiskyUserNames = @()
+            ConditionalAccessPolicies = @('Require MFA [enabled]')
+        }
+        $drift = Get-DriftComparison -Previous $prev -Current $cur
+        $drift.ObjectChanges.Count | Should -Be 3
+        $addedGa = $drift.ObjectChanges | Where-Object { $_.Area -eq 'Global Administrator member' -and $_.ChangeType -eq 'Added' }
+        $removedGa = $drift.ObjectChanges | Where-Object { $_.Area -eq 'Global Administrator member' -and $_.ChangeType -eq 'Removed' }
+        $addedGa.Object | Should -Be 'Carol'
+        $removedGa.Object | Should -Be 'Alice'
+        ($drift.ObjectChanges | Where-Object { $_.Area -eq 'Risky user' -and $_.ChangeType -eq 'Removed' }).Object | Should -Be 'Old Risky'
+        ($drift.ObjectChanges | Where-Object { $_.Area -eq 'Conditional Access policy' }).Count | Should -Be 0
+    }
+
+    It 'skips per-object comparison when either snapshot lacks the array or it is null' {
+        $prev = [PSCustomObject]@{ CapturedAt = '2026-08-01'; GlobalAdminCount = 3; GlobalAdminMembers = @('Alice') }
+        $cur  = [PSCustomObject]@{ CapturedAt = '2026-09-01'; GlobalAdminCount = 4 }
+        $drift = Get-DriftComparison -Previous $prev -Current $cur
+        $drift.Changes | Should -Contain 'Global Admins: 3 -> 4'
+        $drift.ObjectChanges.Count | Should -Be 0
+
+        $prev2 = [PSCustomObject]@{ CapturedAt = '2026-08-01'; RiskyUserNames = @('Alice') }
+        $cur2  = [PSCustomObject]@{ CapturedAt = '2026-09-01'; RiskyUserNames = $null }
+        $drift2 = Get-DriftComparison -Previous $prev2 -Current $cur2
+        $drift2.ObjectChanges.Count | Should -Be 0
     }
 }
 
@@ -886,6 +1023,40 @@ Describe 'Get-CurrentMetricsSnapshot' {
                 'NonCompliantDevices', 'AccessReviewCount', 'ActiveAccessReviews', 'AccessPackageCount',
                 'GroupLicenseErrorCount', 'SubscriptionsExpiringSoon', 'AnonymousSharingSites', 'OwnerlessSites')) {
             $snapshot.$prop | Should -BeNullOrEmpty -Because "snapshot metric '$prop' should be null when its section is skipped"
+        }
+    }
+
+    It 'captures per-object arrays for richer drift detail' {
+        $data = New-MockReportData
+        $data.RiskyUsers.Users = @([PSCustomObject]@{ DisplayName = 'Priya Nair'; UserPrincipalName = 'priya@contoso.com'; RiskState = 'atRisk' })
+        $data.AppCredentials.Detail = @([PSCustomObject]@{ AppName = 'HR Sync'; AppId = 'a1'; CredentialType = 'Client secret'; CredentialName = 'sync-secret'; Expires = '2026-01-01'; DaysRemaining = -10; Bucket = 'Expired' })
+        $data.MailboxForwarding.ExternalForwards = @([PSCustomObject]@{ Mailbox = 'ceo@contoso.com'; ForwardingTarget = 'drop@evil.example'; IsExternal = $true })
+        $data.Devices.NonCompliantDevices = @([PSCustomObject]@{ DeviceName = 'LAPTOP-042'; UserPrincipalName = 'tom@contoso.com' })
+        $snapshot = Get-CurrentMetricsSnapshot -Data $data
+        $snapshot.GlobalAdminMembers | Should -Contain 'Jane Doe'
+        $snapshot.GlobalAdminMembers | Should -Contain 'Admin User'
+        $snapshot.AllAdminRoleMembers | Should -Contain 'Global Administrator|Jane Doe'
+        $snapshot.ConditionalAccessPolicies | Should -Contain 'Require MFA [enabled]'
+        $snapshot.RiskyUserNames | Should -Contain 'Priya Nair'
+        $snapshot.AppCredentialKeys | Should -Contain 'HR Sync|Client secret|sync-secret|2026-01-01'
+        $snapshot.ExternalForwardingKeys | Should -Contain 'ceo@contoso.com -> drop@evil.example'
+        $snapshot.NonCompliantDeviceNames | Should -Contain 'LAPTOP-042'
+        @($snapshot.DomainsWithoutDmarcKeys).Count | Should -Be 0
+        $snapshot.AnonymousSharingSiteUrls | Should -Contain 'https://contoso.sharepoint.com/sites/hr'
+        @($snapshot.OwnerlessSiteKeys).Count | Should -Be 0
+    }
+
+    It 'leaves per-object arrays null when their sections were unavailable' {
+        $data = New-MockReportData
+        foreach ($key in @('AdminRoles', 'ConditionalAccess', 'PrivilegedAccess', 'RiskyUsers', 'AppCredentials', 'MailboxForwarding', 'Devices', 'DomainAuth', 'SharePoint')) {
+            $data.$key = $null
+        }
+        $snapshot = Get-CurrentMetricsSnapshot -Data $data
+        foreach ($prop in @(
+                'GlobalAdminMembers', 'AllAdminRoleMembers', 'ConditionalAccessPolicies', 'PermanentPrivilegedAssignmentKeys',
+                'RiskyUserNames', 'AppCredentialKeys', 'ExternalForwardingKeys', 'NonCompliantDeviceNames',
+                'DomainsWithoutDmarcKeys', 'AnonymousSharingSiteUrls', 'OwnerlessSiteKeys')) {
+            $snapshot.$prop | Should -BeNullOrEmpty -Because "per-object snapshot array '$prop' should be null when its section is skipped"
         }
     }
 }
@@ -1083,6 +1254,45 @@ Describe 'Invoke-TenantConfigReport -Sample' {
         (Get-Content -Path $result.HtmlPath -Raw) | Should -Match 'SAMPLE REPORT'
         (Get-Content -Path $result.MarkdownPath -Raw) | Should -Match 'Sample report:'
         Test-Path -Path (Join-Path $out '.trc-history') | Should -BeFalse
+        $result.CsvPath | Should -BeNullOrEmpty
+        $result.JsonPath | Should -BeNullOrEmpty
+    }
+
+    It 'writes CSV and JSON exports when requested and records effective thresholds' {
+        $out = Join-Path $TestDrive 'sample-exports'
+        $result = Invoke-TenantConfigReport -Sample -SkipPdf -OutputPath $out -ExportCsv -ExportJson -MfaGoodPercent 95 -StaleAccountDays 30
+
+        $result.Report.Meta.Thresholds.MfaGoodPercent | Should -Be 95
+        $result.Report.Meta.Thresholds.StaleAccountDays | Should -Be 30
+        $result.Report.Findings.Count | Should -BeGreaterThan 0
+
+        $result.CsvPath | Should -Not -BeNullOrEmpty
+        $result.JsonPath | Should -Not -BeNullOrEmpty
+        Test-Path -Path $result.CsvPath | Should -BeTrue
+        Test-Path -Path $result.JsonPath | Should -BeTrue
+
+        $csv = Get-Content -Path $result.CsvPath -Raw
+        $csv | Should -Match '"Status","Section","Check","Detail","Remediation"'
+        $csv | Should -Match 'Critical'
+        $csv | Should -Match 'Remediation'
+        $csv | Should -Match 'conditional access|Conditional Access'
+
+        $json = Get-Content -Path $result.JsonPath -Raw | ConvertFrom-Json
+        $json.Findings.Count | Should -BeGreaterThan 0
+        $json.Findings[0].PSObject.Properties.Name | Should -Contain 'Remediation'
+        $json.Meta.Thresholds.MfaGoodPercent | Should -Be 95
+        $json.Meta.Thresholds.StaleAccountDays | Should -Be 30
+        $json.TenantInfo.DisplayName | Should -Match 'Contoso'
+
+        $html = Get-Content -Path $result.HtmlPath -Raw
+        $html | Should -Match 'Stale Accounts \(30d\+\)'
+        $html | Should -Match 'id="findings"'
+    }
+
+    It 'rejects inconsistent threshold pairs before generating a report' {
+        { Invoke-TenantConfigReport -Sample -SkipPdf -AppCredentialWarnDays 30 -AppCredentialCriticalDays 30 } | Should -Throw
+        { Invoke-TenantConfigReport -Sample -SkipPdf -MfaGoodPercent 50 -MfaWarnPercent 60 } | Should -Throw
+        { Invoke-TenantConfigReport -Sample -SkipPdf -SecureScoreGoodPercent 40 -SecureScoreWarnPercent 40 } | Should -Throw
     }
 }
 
@@ -1190,6 +1400,20 @@ Describe 'Get-AppCredentialsData' {
         $result.Detail[0].Bucket | Should -Be 'Expired'
         ($result.Detail | Where-Object { $_.CredentialName -eq 'cert-soon' }).CredentialType | Should -Be 'Certificate'
         ($result.Detail | Where-Object { $_.CredentialName -eq 'noexpiry' }).Expires | Should -Be 'No expiry date'
+    }
+
+    It 'applies custom -WarnDays and -CriticalDays to the bucket boundaries' {
+        $result = Get-AppCredentialsData -WarnDays 50 -CriticalDays 10
+        $result.WarnDays | Should -Be 50
+        $result.CriticalDays | Should -Be 10
+        $result.MidDays | Should -Be 30
+        $result.Expired | Should -Be 1
+        $result.Within30 | Should -Be 1
+        $result.Within60 | Should -Be 1
+        $result.Within90 | Should -Be 1
+        $result.NoExpiry | Should -Be 1
+        $result.Healthy | Should -Be 2
+        $result.ActionRequired | Should -Be 5
     }
 
     It 'returns null when Graph fails instead of throwing' {
@@ -2149,6 +2373,12 @@ Describe 'Get-DevicesData' {
         $result.NonCompliantDevices[0].UserPrincipalName | Should -Match '^addr-[0-9a-f]{6}@redacted\.example$'
     }
 
+    It 'honours -StaleDeviceDays when counting stale devices' {
+        $result = Get-DevicesData -StaleDeviceDays 300
+        $result.StaleThresholdDays | Should -Be 300
+        $result.StaleDeviceCount | Should -Be 1
+    }
+
     It 'still reports Entra devices when Intune data cannot be read' {
         Mock Invoke-MgGraphRequest -ModuleName TenantConfigReport -MockWith {
             param($Uri, $Method)
@@ -2409,6 +2639,14 @@ Describe 'Get-LicenseIntelligenceData' {
         ($result.Subscriptions | Where-Object { $_.SkuPartNumber -eq 'ENTERPRISESECURITY' }).DaysUntilLifecycle | Should -BeNullOrEmpty
     }
 
+    It 'honours -SubscriptionExpiryWarnDays when flagging lifecycle actions' {
+        $narrow = Get-LicenseIntelligenceData -SubscriptionExpiryWarnDays 30
+        $narrow.ExpiringWithin90Days | Should -Be 0
+        $narrow.SubscriptionExpiryWarnDays | Should -Be 30
+        $wide = Get-LicenseIntelligenceData -SubscriptionExpiryWarnDays 250
+        $wide.ExpiringWithin90Days | Should -Be 2
+    }
+
     It 'hashes user names and UPNs in group licensing errors under -Redact' {
         $result = Get-LicenseIntelligenceData -Redact
         $json = $result | ConvertTo-Json -Depth 6
@@ -2486,5 +2724,186 @@ Describe 'Get-SecureScoreData' {
         $result.OverallTopOpportunities[1].ControlName | Should -Be 'ID2'
         $result.OverallTopOpportunities[1].Category | Should -Be 'Identity'
         $result.OverallTopOpportunities[2].ControlName | Should -Be 'DEV1'
+    }
+}
+
+Describe 'Get-ReportThresholds' {
+    It 'returns the documented defaults when no thresholds are stored' {
+        $data = New-MockReportData
+        $t = Get-ReportThresholds -Data $data
+        $t.StaleAccountDays | Should -Be 90
+        $t.StaleDeviceDays | Should -Be 90
+        $t.LicenseNearLimitPercent | Should -Be 90
+        $t.AppCredentialWarnDays | Should -Be 90
+        $t.AppCredentialCriticalDays | Should -Be 30
+        $t.SubscriptionExpiryWarnDays | Should -Be 90
+        $t.MfaGoodPercent | Should -Be 90
+        $t.MfaWarnPercent | Should -Be 60
+        $t.SecureScoreGoodPercent | Should -Be 70
+        $t.SecureScoreWarnPercent | Should -Be 40
+    }
+
+    It 'overlays stored Meta.Thresholds values onto the defaults' {
+        $data = New-MockReportData
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{
+            StaleAccountDays = 45; AppCredentialWarnDays = 120; AppCredentialCriticalDays = 14; MfaGoodPercent = 95
+        }) -Force
+        $t = Get-ReportThresholds -Data $data
+        $t.StaleAccountDays | Should -Be 45
+        $t.AppCredentialWarnDays | Should -Be 120
+        $t.AppCredentialCriticalDays | Should -Be 14
+        $t.MfaGoodPercent | Should -Be 95
+        $t.StaleDeviceDays | Should -Be 90
+    }
+
+    It 'keeps paired thresholds in a sensible order even if stored values are inconsistent' {
+        $data = New-MockReportData
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{
+            AppCredentialWarnDays = 30; AppCredentialCriticalDays = 60
+            MfaGoodPercent = 70; MfaWarnPercent = 80
+            SecureScoreGoodPercent = 60; SecureScoreWarnPercent = 75
+        }) -Force
+        $t = Get-ReportThresholds -Data $data
+        $t.AppCredentialCriticalDays | Should -Be 29
+        $t.MfaWarnPercent | Should -Be 69
+        $t.SecureScoreWarnPercent | Should -Be 59
+    }
+
+    It 'falls back to defaults for a null data object' {
+        $t = Get-ReportThresholds -Data $null
+        $t.StaleAccountDays | Should -Be 90
+        $t.MfaGoodPercent | Should -Be 90
+    }
+}
+
+Describe 'Get-ReportFindings' {
+    It 'returns structured findings with status, detail and remediation for every check' {
+        $data = New-MockReportData
+        $findings = @(Get-ReportFindings -Data $data)
+        $findings.Count | Should -BeGreaterThan 10
+        foreach ($f in $findings) {
+            $f.Section | Should -Not -BeNullOrEmpty
+            $f.Check | Should -Not -BeNullOrEmpty
+            @('Critical', 'Warning', 'OK') | Should -Contain $f.Status
+            $f.Detail | Should -Not -BeNullOrEmpty
+            $f.Remediation | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    It 'flags critical and warning issues with actionable remediation guidance' {
+        $data = New-MockReportData
+        $findings = @(Get-ReportFindings -Data $data)
+        $adminMfa = $findings | Where-Object { $_.Check -eq 'Admins without MFA' }
+        $adminMfa.Status | Should -Be 'Critical'
+        $adminMfa.Remediation | Should -Match 'Conditional Access'
+        $mfaCoverage = $findings | Where-Object { $_.Check -eq 'MFA capable users' }
+        $mfaCoverage.Status | Should -Be 'Warning'
+        $mfaCoverage.Remediation | Should -Match 'registration campaign'
+        $ownerless = $findings | Where-Object { $_.Check -eq 'Ownerless groups' }
+        $ownerless.Status | Should -Be 'Warning'
+        $ownerless.Remediation | Should -Match 'at least two owners'
+    }
+
+    It 'orders findings Critical, then Warning, then OK' {
+        $data = New-MockReportData
+        $findings = @(Get-ReportFindings -Data $data)
+        $order = @{ Critical = 0; Warning = 1; Info = 2; OK = 3 }
+        for ($i = 1; $i -lt $findings.Count; $i++) {
+            $order[$findings[$i - 1].Status] | Should -BeLessOrEqual $order[$findings[$i].Status]
+        }
+    }
+
+    It 'applies stored thresholds when grading MFA, Secure Score and detail text' {
+        $data = New-MockReportData
+        $data.AppCredentials.Within30 = 1
+        $data.AppCredentials.ActionRequired = 1
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{
+            StaleAccountDays = 30; SecureScoreGoodPercent = 80; SecureScoreWarnPercent = 60
+            MfaGoodPercent = 75; MfaWarnPercent = 50; AppCredentialWarnDays = 45; AppCredentialCriticalDays = 10
+        }) -Force
+        $findings = @(Get-ReportFindings -Data $data)
+        ($findings | Where-Object { $_.Check -eq 'MFA capable users' }).Status | Should -Be 'OK'
+        ($findings | Where-Object { $_.Check -eq 'Overall Secure Score' }).Status | Should -Be 'Warning'
+        ($findings | Where-Object { $_.Check -eq 'Overall Secure Score' }).Detail | Should -Match '80%'
+        ($findings | Where-Object { $_.Check -eq 'Stale enabled accounts' }).Detail | Should -Match '30\+ days'
+        ($findings | Where-Object { $_.Check -eq 'Expiring or expired app credentials' }).Status | Should -Be 'Critical'
+        ($findings | Where-Object { $_.Check -eq 'Expiring or expired app credentials' }).Detail | Should -Match '10 days'
+    }
+
+    It 'is robust when sections are missing' {
+        $data = New-MockReportData
+        foreach ($key in @('Users', 'Groups', 'AdminRoles', 'Mfa', 'ConditionalAccess', 'UserSettings', 'AuthMethods', 'RiskyUsers', 'PrivilegedAccess', 'Licenses', 'AppCredentials', 'LicenseIntelligence', 'DomainAuth', 'MailboxForwarding', 'ExchangeSecurity', 'SharePoint', 'Teams', 'ExternalCollaboration', 'Devices', 'AuditGovernance', 'SecureScore')) {
+            $data.$key = $null
+        }
+        { Get-ReportFindings -Data $data } | Should -Not -Throw
+        (@(Get-ReportFindings -Data $data)).Count | Should -Be 0
+    }
+}
+
+Describe 'Configurable collector thresholds' {
+    BeforeEach {
+        Initialize-TenantReportState
+    }
+
+    It 'Get-UsersData counts stale accounts using -StaleAccountDays' {
+        Mock Get-MgUser -ModuleName TenantConfigReport -MockWith {
+            param($All, $Property)
+            $null = $Property
+            @(
+                [PSCustomObject]@{
+                    Id = 'u1'; DisplayName = 'Recent'; UserPrincipalName = 'recent@contoso.com'; AccountEnabled = $true
+                    UserType = 'Member'; OnPremisesSyncEnabled = $false; AssignedLicenses = @(); CreatedDateTime = (Get-Date).AddYears(-1)
+                    SignInActivity = [PSCustomObject]@{ LastSignInDateTime = (Get-Date).AddDays(-10) }
+                }
+                [PSCustomObject]@{
+                    Id = 'u2'; DisplayName = 'Old'; UserPrincipalName = 'old@contoso.com'; AccountEnabled = $true
+                    UserType = 'Member'; OnPremisesSyncEnabled = $false; AssignedLicenses = @(); CreatedDateTime = (Get-Date).AddYears(-1)
+                    SignInActivity = [PSCustomObject]@{ LastSignInDateTime = (Get-Date).AddDays(-45) }
+                }
+            )
+        }
+        $default = Get-UsersData
+        $default.StaleOver90Days | Should -Be 0
+        $default.StaleThresholdDays | Should -Be 90
+        $custom = Get-UsersData -StaleAccountDays 30
+        $custom.StaleOver90Days | Should -Be 1
+        $custom.StaleThresholdDays | Should -Be 30
+    }
+
+    It 'Get-LicensesData flags near-limit SKUs using -NearLimitPercent' {
+        Mock Get-MgSubscribedSku -ModuleName TenantConfigReport -MockWith {
+            @([PSCustomObject]@{ SkuPartNumber = 'SPE_E3'; PrepaidUnits = [PSCustomObject]@{ Enabled = 100 }; ConsumedUnits = 70 })
+        }
+        (Get-LicensesData).Detail[0].NearLimit | Should -BeFalse
+        (Get-LicensesData -NearLimitPercent 70).Detail[0].NearLimit | Should -BeTrue
+    }
+}
+
+Describe 'ConvertTo-ReportCsv and ConvertTo-ReportJson' {
+    It 'produces a CSV with a header row and remediation guidance' {
+        $data = New-MockReportData
+        $csv = ConvertTo-ReportCsv -Data $data
+        $lines = $csv -split "`r?`n"
+        $lines[0] | Should -Be '"Status","Section","Check","Detail","Remediation"'
+        $lines.Count | Should -BeGreaterThan 1
+        $csv | Should -Match 'Conditional Access'
+    }
+
+    It 'produces JSON containing every report section, findings and thresholds' {
+        $data = New-MockReportData
+        $data.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue ([PSCustomObject]@{ MfaGoodPercent = 95 }) -Force
+        $json = ConvertTo-ReportJson -Data $data | ConvertFrom-Json
+        $json.Findings.Count | Should -BeGreaterThan 0
+        $json.Meta.Thresholds.MfaGoodPercent | Should -Be 95
+        $json.TenantInfo.DisplayName | Should -Be 'Contoso Ltd'
+        $json.Findings[0].Remediation | Should -Not -BeNullOrEmpty
+    }
+
+    It 'uses a pre-attached Findings list when present' {
+        $data = New-MockReportData
+        $data.Findings = @([PSCustomObject]@{ Section = 'Test'; Check = 'Injected'; Status = 'OK'; Detail = 'd'; Remediation = 'r' })
+        $json = ConvertTo-ReportJson -Data $data | ConvertFrom-Json
+        $json.Findings.Count | Should -Be 1
+        $json.Findings[0].Check | Should -Be 'Injected'
     }
 }

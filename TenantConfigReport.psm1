@@ -545,7 +545,10 @@ function Get-DomainAuthData {
 }
 
 function Get-UsersData {
-    param([switch]$Redact)
+    param(
+        [switch]$Redact,
+        [ValidateRange(1, 3650)][int]$StaleAccountDays = 90
+    )
 
     Write-Section 'Collecting user data (this can take a while on large tenants)'
     try {
@@ -576,7 +579,7 @@ function Get-UsersData {
             Add-ReportWarning -Section 'Users' -Message "Sign-in activity unavailable (requires Entra ID P1/P2 licensing) - stale-account detection skipped: $($_.Exception.Message)"
         }
 
-        $staleCutoff = (Get-Date).AddDays(-90)
+        $staleCutoff = (Get-Date).AddDays(-$StaleAccountDays)
         $staleCount = $null
         if ($staleAvailable) {
             $staleCount = @($enabled | Where-Object {
@@ -596,6 +599,7 @@ function Get-UsersData {
             Licensed         = $licensed.Count
             Unlicensed       = $unlicensed.Count
             StaleOver90Days  = $staleCount
+            StaleThresholdDays = $StaleAccountDays
             Detail           = $allUsers | ForEach-Object {
                 [PSCustomObject]@{
                     DisplayName       = if ($Redact) { "User-$(Get-RedactionHash -Value $_.Id)" } else { $_.DisplayName }
@@ -660,6 +664,8 @@ function Get-GroupsData {
 }
 
 function Get-LicensesData {
+    param([ValidateRange(1, 100)][int]$NearLimitPercent = 90)
+
     Write-Section 'Collecting license / subscription data'
     try {
         $skus = Get-MgSubscribedSku -All -ErrorAction Stop
@@ -674,7 +680,7 @@ function Get-LicensesData {
                     Consumed      = $consumed
                     Available     = [math]::Max(0, $enabled - $consumed)
                     PercentUsed   = $pctUsed
-                    NearLimit     = ($pctUsed -ge 90)
+                    NearLimit     = ($pctUsed -ge $NearLimitPercent)
                 }
             }
         }
@@ -1021,8 +1027,16 @@ function Get-AppCredentialsData {
     <#
     .SYNOPSIS
         Lists client secrets and certificates on app registrations that are expired, expiring within
-        90 days, or have no expiry set - the usual cause of silent M365 integration outages.
+        the configured warning window (default 90 days), or have no expiry set - the usual cause of
+        silent M365 integration outages.
     #>
+    param(
+        [ValidateRange(2, 3650)][int]$WarnDays = 90,
+        [ValidateRange(1, 3649)][int]$CriticalDays = 30
+    )
+    if ($CriticalDays -ge $WarnDays) { $CriticalDays = [math]::Max(1, $WarnDays - 1) }
+    $midDays = [int][math]::Floor(($CriticalDays + $WarnDays) / 2)
+
     Write-Section 'Collecting application credential expiry (secrets and certificates)'
     try {
         $apps = @(Get-MgApplication -All -Property Id, DisplayName, AppId, PasswordCredentials, KeyCredentials, CreatedDateTime -ErrorAction Stop)
@@ -1064,9 +1078,9 @@ function Get-AppCredentialsData {
 
                 if ($null -eq $daysRemaining) { $bucket = 'NoExpiry' }
                 elseif ($daysRemaining -lt 0) { $bucket = 'Expired' }
-                elseif ($daysRemaining -le 30) { $bucket = 'Within30' }
-                elseif ($daysRemaining -le 60) { $bucket = 'Within60' }
-                elseif ($daysRemaining -le 90) { $bucket = 'Within90' }
+                elseif ($daysRemaining -le $CriticalDays) { $bucket = 'Within30' }
+                elseif ($daysRemaining -le $midDays) { $bucket = 'Within60' }
+                elseif ($daysRemaining -le $WarnDays) { $bucket = 'Within90' }
                 else { $bucket = 'Healthy' }
 
                 if ($bucket -eq 'Healthy') { continue }
@@ -1103,6 +1117,9 @@ function Get-AppCredentialsData {
             NoExpiry         = $noExpiry
             Healthy          = $totalCredentials - $rows.Count
             ActionRequired   = $rows.Count
+            WarnDays         = $WarnDays
+            CriticalDays     = $CriticalDays
+            MidDays          = $midDays
             Detail           = $detail
         }
     }
@@ -2245,7 +2262,10 @@ function Get-DevicesData {
         GET /deviceManagement/managedDevices (DeviceManagementManagedDevices.Read.All); if that call
         fails (permission not consented or no Intune licence) the Entra device summary is still reported.
     #>
-    param([switch]$Redact)
+    param(
+        [switch]$Redact,
+        [ValidateRange(1, 3650)][int]$StaleDeviceDays = 90
+    )
 
     Write-Section 'Collecting devices and Intune compliance'
 
@@ -2280,7 +2300,7 @@ function Get-DevicesData {
             else {
                 try {
                     $lastDate = [datetime]$last
-                    if (($now - $lastDate).TotalDays -gt 90) { $stale++ }
+                    if (($now - $lastDate).TotalDays -gt $StaleDeviceDays) { $stale++ }
                 }
                 catch { }
             }
@@ -2333,6 +2353,7 @@ function Get-DevicesData {
             HybridJoinedCount         = $hybridJoined
             OtherTrustCount           = $otherTrust
             StaleDeviceCount          = $stale
+            StaleThresholdDays        = $StaleDeviceDays
             PlatformCount             = $platformBreakdown.Count
             PlatformBreakdown         = $platformBreakdown
 
@@ -2532,7 +2553,10 @@ function Get-LicenseIntelligenceData {
         Defender for Office 365 P1/P2, Intune), group-based licence assignment errors, and commerce
         subscription lifecycle dates.
     #>
-    param([switch]$Redact)
+    param(
+        [switch]$Redact,
+        [ValidateRange(1, 3650)][int]$SubscriptionExpiryWarnDays = 90
+    )
 
     Write-Section 'Collecting licensing intelligence (capabilities, group licensing errors, subscription lifecycle)'
 
@@ -2645,7 +2669,7 @@ function Get-LicenseIntelligenceData {
                     IsTrial               = [bool](Get-ObjectProperty -InputObject $_ -Name 'isTrial' -Default $false)
                     NextLifecycleDateTime = $nextText
                     DaysUntilLifecycle    = $days
-                    ExpiringSoon          = ($null -ne $days -and $days -le 90)
+                    ExpiringSoon          = ($null -ne $days -and $days -le $SubscriptionExpiryWarnDays)
                 }
             } | Sort-Object DaysUntilLifecycle)
         }
@@ -2667,6 +2691,7 @@ function Get-LicenseIntelligenceData {
             SubscriptionCount           = $subscriptions.Count
             TrialCount                  = @($subscriptions | Where-Object { $_.IsTrial }).Count
             ExpiringWithin90Days        = @($subscriptions | Where-Object { $_.ExpiringSoon }).Count
+            SubscriptionExpiryWarnDays  = $SubscriptionExpiryWarnDays
             Subscriptions               = $subscriptions
         }
     }
@@ -2684,6 +2709,512 @@ function Format-Number {
     param($Value)
     if ($null -eq $Value) { return 'N/A' }
     return ('{0:N0}' -f $Value)
+}
+
+function Get-ReportThresholds {
+    <#
+    .SYNOPSIS
+        Returns the effective assessment thresholds for a report, starting from defaults and
+        overlaying any values stored in $Data.Meta.Thresholds.
+    #>
+    param($Data)
+
+    $values = [ordered]@{
+        StaleAccountDays           = 90
+        StaleDeviceDays            = 90
+        LicenseNearLimitPercent    = 90
+        AppCredentialWarnDays      = 90
+        AppCredentialCriticalDays  = 30
+        SubscriptionExpiryWarnDays = 90
+        MfaGoodPercent             = 90
+        MfaWarnPercent             = 60
+        SecureScoreGoodPercent     = 70
+        SecureScoreWarnPercent     = 40
+    }
+
+    $meta = $null
+    if ($Data -and $Data.Contains('Meta')) { $meta = $Data['Meta'] }
+    if ($meta) {
+        $metaThresholds = $null
+        if ($meta -is [System.Collections.IDictionary]) {
+            if ($meta.Contains('Thresholds')) { $metaThresholds = $meta['Thresholds'] }
+        }
+        elseif ($meta.PSObject.Properties['Thresholds']) {
+            $metaThresholds = $meta.Thresholds
+        }
+
+        if ($metaThresholds) {
+            foreach ($key in @($values.Keys)) {
+                $raw = $null
+                $found = $false
+                if ($metaThresholds -is [System.Collections.IDictionary]) {
+                    if ($metaThresholds.Contains($key) -and $null -ne $metaThresholds[$key]) {
+                        $raw = $metaThresholds[$key]; $found = $true
+                    }
+                }
+                elseif ($metaThresholds.PSObject.Properties[$key] -and $null -ne $metaThresholds.$key) {
+                    $raw = $metaThresholds.$key; $found = $true
+                }
+                if ($found) {
+                    $num = 0
+                    if ([int]::TryParse([string]$raw, [ref]$num)) { $values[$key] = $num }
+                }
+            }
+        }
+    }
+
+    # Keep pairs sensible even if a caller overrides only one side of a pair.
+    if ($values.AppCredentialCriticalDays -ge $values.AppCredentialWarnDays) {
+        $values.AppCredentialCriticalDays = [math]::Max(1, $values.AppCredentialWarnDays - 1)
+    }
+    if ($values.MfaWarnPercent -ge $values.MfaGoodPercent) {
+        $values.MfaWarnPercent = [math]::Max(0, $values.MfaGoodPercent - 1)
+    }
+    if ($values.SecureScoreWarnPercent -ge $values.SecureScoreGoodPercent) {
+        $values.SecureScoreWarnPercent = [math]::Max(0, $values.SecureScoreGoodPercent - 1)
+    }
+
+    return [PSCustomObject]$values
+}
+
+function Format-MarkdownCell {
+    <#
+    .SYNOPSIS
+        Formats a value for safe use inside a Markdown table cell.
+    #>
+    param($Value)
+    if ($null -eq $Value) { return '' }
+    return ([string]$Value -replace '\|', '\|' -replace "`r?`n", ' ')
+}
+
+function Get-ReportFindings {
+    <#
+    .SYNOPSIS
+        Builds the flat, actionable findings list used by the Findings & Remediation section and
+        by CSV export. Each row includes the check result and suggested remediation guidance.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    $t = Get-ReportThresholds -Data $Data
+    $findings = [System.Collections.Generic.List[object]]::new()
+    $add = {
+        param([string]$Section, [string]$Check, [string]$Status, [string]$Detail, [string]$Remediation)
+        [void]$findings.Add([PSCustomObject]@{
+            Section     = $Section
+            Check       = $Check
+            Status      = $Status
+            Detail      = $Detail
+            Remediation = $Remediation
+        })
+    }
+
+    $u = $Data.Users
+    $g = $Data.Groups
+    $roles = $Data.AdminRoles
+    $mfa = $Data.Mfa
+    $ca = $Data.ConditionalAccess
+    $usettings = $Data.UserSettings
+    $sscore = $Data.SecureScore
+    $da = $Data.DomainAuth
+    $pim = $Data.PrivilegedAccess
+    $appc = $Data.AppCredentials
+    $mf = $Data.MailboxForwarding
+    $li = $Data.LicenseIntelligence
+    $am = $Data.AuthMethods
+    $ru = $Data.RiskyUsers
+    $exs = $Data.ExchangeSecurity
+    $teams = $Data.Teams
+    $ext = $Data.ExternalCollaboration
+    $dev = $Data.Devices
+    $ag = $Data.AuditGovernance
+    $spo = $Data.SharePoint
+
+    # ---- Users & groups ----
+    if ($u) {
+        if ($null -ne $u.StaleOver90Days -and $u.StaleOver90Days -gt 0) {
+            & $add 'Users' 'Stale enabled accounts' 'Warning' "$(Format-Number $u.StaleOver90Days) enabled account(s) with no sign-in in $($t.StaleAccountDays)+ days" 'Review and disable or delete stale enabled accounts. Confirm service and break-glass accounts are documented and excluded from stale-account reporting.'
+        }
+        else {
+            & $add 'Users' 'Stale enabled accounts' 'OK' "No enabled accounts were found stale beyond $($t.StaleAccountDays) days (or sign-in data was unavailable)." 'No action required; re-check on the next run.'
+        }
+    }
+    if ($g) {
+        if ($g.OwnerlessGroups -gt 0) {
+            & $add 'Groups' 'Ownerless groups' 'Warning' "$(Format-Number $g.OwnerlessGroups) group(s) have no owner" 'Assign at least two owners to every Microsoft 365 group so membership and lifecycle can be managed and reviewed.'
+        }
+        else {
+            & $add 'Groups' 'Ownerless groups' 'OK' 'No groups without an owner were found.' 'No action required.'
+        }
+    }
+
+    # ---- Admin roles, MFA and Conditional Access ----
+    if ($roles) {
+        if ($roles.GlobalAdminCount -lt 2) {
+            & $add 'Admin Roles' 'Global Administrator count' 'Critical' "Only $($roles.GlobalAdminCount) Global Admin(s) - below the recommended minimum of 2" 'Maintain at least two Global Administrators (ideally break-glass cloud-only accounts) so the tenant is not locked out; use PIM for day-to-day administration.'
+        }
+        elseif ($roles.GlobalAdminCount -gt 4) {
+            & $add 'Admin Roles' 'Global Administrator count' 'Warning' "$($roles.GlobalAdminCount) Global Admins - outside the recommended 2-4 range" 'Reduce standing Global Administrator membership to 2-4 accounts and move other privileged access to PIM-eligible role assignments.'
+        }
+        else {
+            & $add 'Admin Roles' 'Global Administrator count' 'OK' "$($roles.GlobalAdminCount) Global Admins (within the recommended 2-4 range)" 'No action required; review membership periodically.'
+        }
+    }
+    if ($mfa) {
+        if ($mfa.AdminsWithoutMfa -gt 0) {
+            & $add 'MFA' 'Admins without MFA' 'Critical' "$($mfa.AdminsWithoutMfa) admin account(s) have no MFA registered" 'Require phishing-resistant MFA for all privileged accounts via Conditional Access and the Authentication methods policy, then register methods for the affected admins and remove legacy exceptions.'
+        }
+        else {
+            & $add 'MFA' 'Admins without MFA' 'OK' 'No admin accounts without MFA were reported.' 'No action required.'
+        }
+        if ($null -ne $mfa.PercentMfaCapable) {
+            if ($mfa.PercentMfaCapable -lt $t.MfaWarnPercent) {
+                & $add 'MFA' 'MFA capable users' 'Critical' "$($mfa.PercentMfaCapable)% of reported users are MFA capable (target at least $($t.MfaWarnPercent)%)" 'Enable MFA for all users with Conditional Access, enforce registration with an Authentication methods policy, and block legacy authentication protocols.'
+            }
+            elseif ($mfa.PercentMfaCapable -lt $t.MfaGoodPercent) {
+                & $add 'MFA' 'MFA capable users' 'Warning' "$($mfa.PercentMfaCapable)% of reported users are MFA capable (target at least $($t.MfaGoodPercent)%)" 'Close the remaining MFA coverage gap with Conditional Access exclusion reviews and a targeted MFA registration campaign.'
+            }
+            else {
+                & $add 'MFA' 'MFA capable users' 'OK' "$($mfa.PercentMfaCapable)% of reported users are MFA capable (target at least $($t.MfaGoodPercent)%)" 'No action required.'
+            }
+        }
+    }
+    if ($ca) {
+        if ($ca.Total -eq 0) {
+            & $add 'Conditional Access' 'Conditional Access baseline' 'Critical' 'No Conditional Access policies are configured.' 'Create baseline Conditional Access policies: require MFA for all users, block legacy authentication, require compliant or managed devices for admins, and protect privileged role activation.'
+        }
+        elseif ($ca.ReportOnly -gt 0 -and $ca.Enabled -eq 0) {
+            & $add 'Conditional Access' 'Conditional Access baseline' 'Warning' "$($ca.Total) Conditional Access polic(ies) exist but none are enabled (all report-only or disabled)" 'Review report-only policy impact, then enable policies that are ready; monitor sign-in logs before enforcing.'
+        }
+        else {
+            & $add 'Conditional Access' 'Conditional Access baseline' 'OK' "$($ca.Enabled) enabled, $($ca.ReportOnly) report-only, $($ca.Disabled) disabled policy(ies)" 'No action required; review report-only policies periodically.'
+        }
+    }
+    if ($usettings) {
+        $permissive = @(
+            @{ Name = 'app registration'; Value = $usettings.UsersCanRegisterApps }
+            @{ Name = 'security group creation'; Value = $usettings.UsersCanCreateSecurityGroups }
+            @{ Name = 'tenant creation'; Value = $usettings.UsersCanCreateTenants }
+        ) | Where-Object { $_.Value -eq $true } | ForEach-Object { $_.Name }
+        if ($permissive.Count -gt 0) {
+            & $add 'User Settings' 'Permissive user defaults' 'Warning' "Permissive settings enabled: $($permissive -join ', ')" 'In the Entra admin center under Users -> User settings, restrict app registration, security group creation and tenant creation to administrators or approved groups.'
+        }
+        else {
+            & $add 'User Settings' 'Permissive user defaults' 'OK' 'App registration, security group creation and tenant creation are restricted.' 'No action required.'
+        }
+    }
+
+    # ---- Authentication methods, risky users and PIM ----
+    if ($am) {
+        if ($null -ne $am.MfaRegisteredPercent) {
+            if ($am.MfaRegisteredPercent -lt $t.MfaWarnPercent) {
+                & $add 'Auth Methods' 'MFA registration coverage' 'Critical' "$($am.MfaRegisteredPercent)% of users are registered for MFA (target at least $($t.MfaGoodPercent)%)" 'Enable the Authentication methods policy, require MFA for all users, and run an MFA registration campaign for unregistered accounts.'
+            }
+            elseif ($am.MfaRegisteredPercent -lt $t.MfaGoodPercent) {
+                & $add 'Auth Methods' 'MFA registration coverage' 'Warning' "$($am.MfaRegisteredPercent)% of users are registered for MFA (target at least $($t.MfaGoodPercent)%)" 'Identify unregistered users in the registration report and require them to register MFA, or exclude documented service accounts with compensating controls.'
+            }
+            else {
+                & $add 'Auth Methods' 'MFA registration coverage' 'OK' "$($am.MfaRegisteredPercent)% of users are registered for MFA (target at least $($t.MfaGoodPercent)%)" 'No action required.'
+            }
+        }
+        if ($am.PasswordProtectionAvailable -and $am.BannedPasswordCheckEnabled -eq $false) {
+            & $add 'Auth Methods' 'Custom banned password check' 'Warning' 'Entra custom banned password check is disabled' 'Enable the custom banned password list under Authentication methods -> Password protection and add organisation-specific terms.'
+        }
+        elseif ($am.PasswordProtectionAvailable) {
+            & $add 'Auth Methods' 'Custom banned password check' 'OK' 'Entra custom banned password check is enabled.' 'No action required.'
+        }
+    }
+    if ($ru) {
+        if ($ru.ConfirmedCompromised -gt 0) {
+            & $add 'Risky Users' 'Compromised users' 'Critical' "$($ru.ConfirmedCompromised) user(s) are confirmed compromised in Identity Protection" 'Force password reset and revoke active sessions for compromised users, review their sign-in activity and recent mailbox/rule changes, then confirm remediation in Identity Protection.'
+        }
+        elseif ($ru.AtRisk -gt 0) {
+            & $add 'Risky Users' 'Risky users' 'Warning' "$($ru.AtRisk) user(s) are flagged at risk in Identity Protection" 'Review risky sign-ins and users, require MFA/password reset for high-risk detections, and dismiss or confirm remediation after investigation.'
+        }
+        else {
+            & $add 'Risky Users' 'Risky users' 'OK' 'No open risky users were reported by Identity Protection.' 'No action required.'
+        }
+    }
+    if ($pim) {
+        if ($pim.PermanentGlobalAdmins -gt 0) {
+            & $add 'Privileged Access' 'Permanent Global Administrators' 'Critical' "$($pim.PermanentGlobalAdmins) permanent Global Admin assignment(s) are not eligible via PIM" 'Convert permanent Global Administrator assignments to PIM-eligible or time-bound assignments, keep break-glass accounts documented, and require approval/justification for activation.'
+        }
+        elseif ($pim.PermanentCount -gt 0) {
+            & $add 'Privileged Access' 'Permanent privileged assignments' 'Warning' "$($pim.PermanentCount) permanent privileged role assignment(s) remain active" 'Review permanent role assignments and move them to PIM-eligible or time-bound assignments where operationally possible.'
+        }
+        else {
+            & $add 'Privileged Access' 'Permanent privileged assignments' 'OK' 'No permanent privileged role assignments were found.' 'No action required.'
+        }
+    }
+
+    # ---- Licenses and application credentials ----
+    if ($lic -and $lic.Detail) {
+        $near = @($lic.Detail | Where-Object { $_.NearLimit })
+        if ($near.Count -gt 0) {
+            & $add 'Licenses' 'License capacity near limit' 'Warning' "$($near.Count) SKU(s) are at or above $($t.LicenseNearLimitPercent)% consumed" 'Request additional licenses or reclaim unused seats from disabled/inactive users; review group-based licensing rules that may be consuming seats.'
+        }
+        else {
+            & $add 'Licenses' 'License capacity near limit' 'OK' "No license SKU is at or above $($t.LicenseNearLimitPercent)% consumed." 'No action required.'
+        }
+    }
+    if ($appc) {
+        $urgent = $appc.Expired + $appc.Within30
+        if ($urgent -gt 0) {
+            & $add 'App Credentials' 'Expiring or expired app credentials' 'Critical' "$urgent credential(s) are expired or expire within $($t.AppCredentialCriticalDays) days" 'Rotate expiring secrets and certificates before they expire and remove unused credentials. Prefer managed identities or workload identity federation over client secrets.'
+        }
+        elseif ($appc.ActionRequired -gt 0) {
+            & $add 'App Credentials' 'Expiring or expired app credentials' 'Warning' "$($appc.ActionRequired) credential(s) expire within $($t.AppCredentialWarnDays) days or have no expiry date" 'Schedule rotation for expiring client secrets and certificates, and set an expiry date on credentials that currently have none.'
+        }
+        else {
+            & $add 'App Credentials' 'Expiring or expired app credentials' 'OK' "No app credentials are expired, expiring within $($t.AppCredentialWarnDays) days, or missing an expiry date." 'No action required; track upcoming expirations.'
+        }
+    }
+    if ($li) {
+        if ($li.GroupLicenseErrorCount -gt 0) {
+            & $add 'License Intelligence' 'Group-based licensing errors' 'Warning' "$($li.GroupLicenseErrorCount) group-based licensing assignment error(s)" 'Resolve the reported user/SKU errors by ensuring enough licenses are available and group membership does not exceed licensed capacity.'
+        }
+        if ($li.ExpiringWithin90Days -gt 0) {
+            & $add 'License Intelligence' 'Subscriptions nearing lifecycle action' 'Warning' "$($li.ExpiringWithin90Days) subscription(s) have a lifecycle action due within $($t.SubscriptionExpiryWarnDays) days" 'Review expiring trials and subscription lifecycle dates in the Microsoft 365 admin center and renew or replace licenses before they lapse.'
+        }
+        elseif ($li.SubscriptionDataAvailable) {
+            & $add 'License Intelligence' 'Subscriptions nearing lifecycle action' 'OK' "No subscription lifecycle action is due within $($t.SubscriptionExpiryWarnDays) days." 'No action required.'
+        }
+    }
+
+    # ---- Domains, Exchange and mailbox forwarding ----
+    if ($da) {
+        $dmarcGaps = $da.DmarcMissing + $da.DmarcNone
+        if ($dmarcGaps -gt 0) {
+            & $add 'Domain Auth' 'DMARC enforcement' 'Warning' "$dmarcGaps domain(s) are missing DMARC or use p=none" 'Publish a DMARC record (or move from p=none) to p=quarantine/p=reject after reviewing reports; monitor DMARC aggregate reports before enforcing.'
+        }
+        else {
+            & $add 'Domain Auth' 'DMARC enforcement' 'OK' 'All checked domains have DMARC enforcement.' 'No action required.'
+        }
+        $spfGaps = $da.SpfMissing + $da.SpfPermissive
+        if ($spfGaps -gt 0) {
+            & $add 'Domain Auth' 'SPF record quality' 'Warning' "$spfGaps domain(s) have a missing or permissive SPF record" 'Publish a single SPF record that includes all sending services and ends with -all; remove duplicate or permissive ~all/?all records.'
+        }
+        else {
+            & $add 'Domain Auth' 'SPF record quality' 'OK' 'All checked domains have strict single SPF records.' 'No action required.'
+        }
+        $dkimGaps = $da.DkimMissing + $da.DkimPartial
+        if ($dkimGaps -gt 0) {
+            & $add 'Domain Auth' 'DKIM signing' 'Warning' "$dkimGaps domain(s) have missing or partial DKIM signing" 'Enable DKIM for each custom domain in Defender/Exchange admin center and publish both CNAME selectors in public DNS.'
+        }
+        else {
+            & $add 'Domain Auth' 'DKIM signing' 'OK' 'DKIM signing is configured on the checked domains.' 'No action required.'
+        }
+    }
+    if ($mf) {
+        if ($mf.ExternalForwardingCount -gt 0) {
+            & $add 'Mail Forwarding' 'External mailbox forwarding' 'Critical' "$($mf.ExternalForwardingCount) mailbox(es) forward mail to external domains" 'Review each external forwarding rule and remove it unless explicitly required. Restrict automatic external forwarding with the outbound spam policy and add compensating controls for approved exceptions.'
+        }
+        else {
+            & $add 'Mail Forwarding' 'External mailbox forwarding' 'OK' 'No mailbox-level external forwarding was found.' 'No action required.'
+        }
+        if ($mf.InboxRuleSuspiciousCount -gt 0) {
+            & $add 'Mail Forwarding' 'Suspicious inbox rules' 'Critical' "$($mf.InboxRuleSuspiciousCount) inbox rule(s) forward externally, delete mail or move it to hidden folders" 'Inspect and remove suspicious inbox rules, reset affected mailbox credentials and sessions, and review mailbox audit logs for related activity.'
+        }
+        else {
+            & $add 'Mail Forwarding' 'Suspicious inbox rules' 'OK' 'No suspicious inbox rules were found.' 'No action required.'
+        }
+    }
+
+    $auditFindingAdded = $false
+    if ($exs) {
+        if ($exs.AuditLogAvailable) {
+            $auditFindingAdded = $true
+            if ($exs.UnifiedAuditLogEnabled -eq $false) {
+                & $add 'Exchange Security' 'Unified audit log' 'Critical' 'Exchange Online unified audit log ingestion is disabled' 'Enable unified audit log ingestion in Exchange Online (or the Microsoft Purview audit settings) so mailbox and admin activity is recorded.'
+            }
+            else {
+                & $add 'Exchange Security' 'Unified audit log' 'OK' 'Exchange Online unified audit log ingestion is enabled.' 'No action required.'
+            }
+        }
+        if ($exs.AntiPhishAvailable) {
+            if ($exs.AntiPhishEnabledCount -eq 0) {
+                & $add 'Exchange Security' 'Anti-phish policies' 'Warning' 'No enabled Exchange anti-phish policies were found' 'Enable and tune anti-phish policies (Defender for Office 365) with impersonation protection, mailbox intelligence and safety tips; raise thresholds above default only after tuning.'
+            }
+            else {
+                & $add 'Exchange Security' 'Anti-phish policies' 'OK' "$($exs.AntiPhishEnabledCount) enabled anti-phish polic(ies)." 'No action required; review policy thresholds periodically.'
+            }
+        }
+        if ($exs.SafeLinksAvailable) {
+            if ($exs.SafeLinksEnabledCount -eq 0) {
+                & $add 'Exchange Security' 'Safe Links policies' 'Warning' 'No enabled Safe Links policies were found' 'Enable Safe Links for email, Teams and Office apps, with click tracking and real-time URL scanning; consider blocking click-through.'
+            }
+            else {
+                & $add 'Exchange Security' 'Safe Links policies' 'OK' "$($exs.SafeLinksEnabledCount) enabled Safe Links polic(ies)." 'No action required; review coverage periodically.'
+            }
+        }
+        if ($exs.SafeAttachmentsAvailable) {
+            if ($exs.SafeAttachmentsEnabledCount -eq 0) {
+                & $add 'Exchange Security' 'Safe Attachments policies' 'Warning' 'No enabled Safe Attachments policies were found' 'Enable Safe Attachments policies to detonate unknown attachments before delivery or use the built-in Safe Attachments policy.'
+            }
+            else {
+                & $add 'Exchange Security' 'Safe Attachments policies' 'OK' "$($exs.SafeAttachmentsEnabledCount) enabled Safe Attachments polic(ies)." 'No action required; review coverage periodically.'
+            }
+        }
+        if ($exs.DkimAvailable) {
+            if ($exs.DkimDisabledCount -gt 0) {
+                & $add 'Exchange Security' 'DKIM signing configuration' 'Warning' "$($exs.DkimDisabledCount) domain(s) have DKIM signing disabled" 'Enable DKIM signing for each custom domain and verify the selector CNAME records resolve publicly.'
+            }
+            else {
+                & $add 'Exchange Security' 'DKIM signing configuration' 'OK' 'DKIM signing is enabled for all checked domains.' 'No action required.'
+            }
+        }
+    }
+
+    # ---- SharePoint, Teams, external collaboration ----
+    if ($spo) {
+        if ($spo.AnonymousSharingEnabled -eq $true -or $spo.AnonymousSiteCount -gt 0) {
+            $detailText = if ($spo.AnonymousSharingEnabled -eq $true) { "SharePoint anonymous (Anyone) sharing is enabled at tenant level ($($spo.AnonymousSiteCount) anonymous-capable site(s))" } else { "$($spo.AnonymousSiteCount) SharePoint site(s) allow anonymous sharing" }
+            & $add 'SharePoint' 'Anonymous sharing' 'Warning' $detailText 'Restrict tenant and OneDrive sharing to "New and existing guests" or lower, and audit individual sites with anonymous links; set expiration on anyone links.'
+        }
+        else {
+            & $add 'SharePoint' 'Anonymous sharing' 'OK' 'Anonymous sharing is not enabled at tenant level and no anonymous-capable sites were found.' 'No action required.'
+        }
+        if ($spo.SiteOwnerDataAvailable -eq $true) {
+            if ($spo.OwnerlessSiteCount -gt 0) {
+                & $add 'SharePoint' 'Site ownership' 'Warning' "$($spo.OwnerlessSiteCount) SharePoint site(s) have no primary owner" 'Assign at least two site collection administrators/owners to each ownerless site and review inactive sites for archival or deletion.'
+            }
+            else {
+                & $add 'SharePoint' 'Site ownership' 'OK' 'All site collections have a primary owner.' 'No action required.'
+            }
+        }
+        if ($spo.ExternalUserExpirationRequired -eq $false) {
+            & $add 'SharePoint' 'External user expiration' 'Warning' 'External user expiration is not required' 'Require external users (guests) to re-authenticate after a defined period in SharePoint sharing settings.'
+        }
+        elseif ($spo.ExternalUserExpirationRequired -eq $true) {
+            & $add 'SharePoint' 'External user expiration' 'OK' "External user expiration is required (after $($spo.ExternalUserExpireInDays) days)." 'No action required.'
+        }
+        if ($spo.UnmanagedSyncRestricted -eq $false) {
+            & $add 'SharePoint' 'Unmanaged sync clients' 'Warning' 'Unmanaged sync clients are not restricted' 'Restrict sync to domain-joined or compliant devices and block unmanaged sync clients in SharePoint/OneDrive admin center.'
+        }
+        elseif ($spo.UnmanagedSyncRestricted -eq $true) {
+            & $add 'SharePoint' 'Unmanaged sync clients' 'OK' 'Unmanaged sync clients are restricted.' 'No action required.'
+        }
+    }
+    if ($teams) {
+        if ($teams.AllowFederatedUsers -eq $true -and @($teams.FederationAllowedDomains).Count -eq 0) {
+            & $add 'Teams' 'External access (federation)' 'Warning' 'Teams external access allows all federated domains (no allow-list)' 'Restrict external access to an allow-list of trusted partner domains in Teams external access settings, or disable federation if not required.'
+        }
+        elseif ($teams.FederationAvailable) {
+            & $add 'Teams' 'External access (federation)' 'OK' 'Teams external access is not open to all federated domains.' 'No action required.'
+        }
+        if ($teams.AnonymousMeetingPolicyCount -gt 0) {
+            & $add 'Teams' 'Anonymous meeting join' 'Warning' "$($teams.AnonymousMeetingPolicyCount) Teams meeting policy(ies) allow anonymous users to join" 'Disable anonymous join in meeting policies unless required, or restrict it to a documented policy for external events.'
+        }
+        elseif ($teams.MeetingPoliciesAvailable) {
+            & $add 'Teams' 'Anonymous meeting join' 'OK' 'No meeting policy allows anonymous users to join.' 'No action required.'
+        }
+    }
+    if ($ext) {
+        if ($ext.GuestInviteSetting -eq 'everyone') {
+            & $add 'External Collaboration' 'Guest invite permissions' 'Warning' 'Guest invitations are open to everyone (including guests)' 'Restrict guest invitations to admins and selected guest inviter roles in Entra external collaboration settings.'
+        }
+        else {
+            & $add 'External Collaboration' 'Guest invite permissions' 'OK' "Guest invitations are restricted to: $($ext.GuestInviteSetting)." 'No action required.'
+        }
+        if ($ext.GuestUserRoleDisplay -match 'same access as members') {
+            & $add 'External Collaboration' 'Guest user role' 'Warning' 'Guest user role grants guests the same directory access as members' 'Change the guest user access level to restricted (or most restrictive) in Entra external collaboration settings.'
+        }
+        elseif ($ext.GuestUserRoleDisplay) {
+            & $add 'External Collaboration' 'Guest user role' 'OK' "Guest user role: $($ext.GuestUserRoleDisplay)." 'No action required.'
+        }
+    }
+
+    # ---- Devices and governance ----
+    if ($dev) {
+        if ($dev.IntuneAvailable -and $dev.IntuneNonCompliant -gt 0) {
+            & $add 'Devices' 'Intune compliance' 'Critical' "$($dev.IntuneNonCompliant) Intune-managed device(s) are non-compliant" 'Remediate non-compliant devices and enforce compliance via Conditional Access so non-compliant devices cannot access corporate data.'
+        }
+        elseif ($dev.IntuneAvailable) {
+            & $add 'Devices' 'Intune compliance' 'OK' 'No non-compliant Intune-managed devices were reported.' 'No action required.'
+        }
+        if ($dev.DevicesAvailable) {
+            if ($dev.UnmanagedCount -gt 0) {
+                & $add 'Devices' 'Entra device management' 'Warning' "$($dev.UnmanagedCount) Entra device(s) are not marked as managed" 'Review unmanaged device registrations, require Intune enrollment for corporate devices via Conditional Access, and remove stale registrations.'
+            }
+            else {
+                & $add 'Devices' 'Entra device management' 'OK' 'All Entra devices are marked as managed.' 'No action required.'
+            }
+            if ($dev.StaleDeviceCount -gt 0) {
+                & $add 'Devices' 'Stale devices' 'Warning' "$($dev.StaleDeviceCount) device(s) have not signed in for $($t.StaleDeviceDays)+ days or have never signed in" 'Review stale device records and delete devices that are no longer in use to reduce the attack surface and keep compliance reporting accurate.'
+            }
+            else {
+                & $add 'Devices' 'Stale devices' 'OK' "No devices are stale beyond $($t.StaleDeviceDays) days." 'No action required.'
+            }
+        }
+    }
+    if ($ag) {
+        if (-not $auditFindingAdded -and $ag.AuditLogConfigAvailable) {
+            if ($ag.UnifiedAuditLogEnabled -eq $false) {
+                & $add 'Audit & Governance' 'Unified audit log' 'Critical' 'Exchange Online unified audit log ingestion is disabled' 'Enable unified audit log ingestion so mailbox, admin and sign-in activity is retained for investigation.'
+            }
+            else {
+                & $add 'Audit & Governance' 'Unified audit log' 'OK' 'Unified audit log ingestion is enabled.' 'No action required.'
+            }
+        }
+        if ($ag.DiagnosticSettingsAvailable) {
+            if ($ag.DiagnosticSettingCount -eq 0) {
+                & $add 'Audit & Governance' 'Entra diagnostic settings' 'Warning' 'No Entra diagnostic settings export sign-in/audit logs' 'Create an Entra diagnostic setting to send sign-in and audit logs to a Log Analytics workspace, Event Hub or storage account for retention/SIEM.'
+            }
+            else {
+                & $add 'Audit & Governance' 'Entra diagnostic settings' 'OK' "$($ag.DiagnosticSettingCount) Entra diagnostic setting(s) export sign-in/audit logs." 'No action required.'
+            }
+        }
+        if ($ag.GroupUnifiedSettingFound) {
+            if ($ag.GroupExpirationEnabled -eq $false) {
+                & $add 'Audit & Governance' 'Group expiration' 'Warning' 'Microsoft 365 group expiration is not configured' 'Configure a group expiration policy (for example 180 or 365 days) and an owner notification/approval workflow to keep unused groups from accumulating.'
+            }
+            else {
+                & $add 'Audit & Governance' 'Group expiration' 'OK' "Microsoft 365 group expiration is enabled ($($ag.GroupLifetimeInDays) days)." 'No action required.'
+            }
+        }
+    }
+    if ($sscore -and $null -ne $sscore.OverallPercent) {
+        if ($sscore.OverallPercent -lt $t.SecureScoreWarnPercent) {
+            & $add 'Secure Score' 'Overall Secure Score' 'Critical' "$($sscore.OverallPercent)% overall (below the $($t.SecureScoreWarnPercent)% warning floor)" 'Review Secure Score improvement actions, prioritising identity protection (MFA, Privileged Identity Management), device compliance and data protection controls.'
+        }
+        elseif ($sscore.OverallPercent -lt $t.SecureScoreGoodPercent) {
+            & $add 'Secure Score' 'Overall Secure Score' 'Warning' "$($sscore.OverallPercent)% overall (target at least $($t.SecureScoreGoodPercent)%)" 'Work through the top unimplemented Secure Score controls listed in this report, starting with the highest points available.'
+        }
+        else {
+            & $add 'Secure Score' 'Overall Secure Score' 'OK' "$($sscore.OverallPercent)% overall (target at least $($t.SecureScoreGoodPercent)%)" 'No action required; continue reviewing new recommendations.'
+        }
+    }
+
+    $rowOrder = @{ Critical = 0; Warning = 1; Info = 2; OK = 3 }
+    return @($findings | Sort-Object -Property @{ Expression = { $rowOrder[$_.Status] } }, Section, Check)
+}
+
+function ConvertTo-ReportCsv {
+    <#
+    .SYNOPSIS
+        Serialises the findings list (including remediation guidance) to CSV text.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    $rows = @(Get-ReportFindings -Data $Data | Select-Object Status, Section, Check, Detail, Remediation)
+    # Windows PowerShell 5.1 emits a type-name line unless -NoTypeInformation is passed; PowerShell 6+
+    # omits it by default and marks the switch obsolete, so only pass it on 5.1.
+    $csvLines = if ($PSVersionTable.PSVersion.Major -ge 6) { $rows | ConvertTo-Csv } else { $rows | ConvertTo-Csv -NoTypeInformation }
+    return ($csvLines -join [Environment]::NewLine)
+}
+
+function ConvertTo-ReportJson {
+    <#
+    .SYNOPSIS
+        Serialises the complete report data structure (including findings) to indented JSON text.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    $payload = [ordered]@{}
+    foreach ($key in @($Data.Keys)) { $payload[$key] = $Data[$key] }
+    if (-not $payload.Contains('Findings')) {
+        $payload['Findings'] = @(Get-ReportFindings -Data $Data)
+    }
+    return ($payload | ConvertTo-Json -Depth 10)
 }
 
 function Get-ReportCss {
@@ -2743,6 +3274,16 @@ function New-HtmlReport {
     $ext  = $Data.ExternalCollaboration
     $dev  = $Data.Devices
     $ag   = $Data.AuditGovernance
+    $t    = Get-ReportThresholds -Data $Data
+    if ($Data.Contains('Findings') -and $null -ne $Data['Findings']) {
+        $findings = @($Data['Findings'])
+    }
+    else {
+        $findings = @(Get-ReportFindings -Data $Data)
+    }
+    $critCount = @($findings | Where-Object { $_.Status -eq 'Critical' }).Count
+    $warnCount = @($findings | Where-Object { $_.Status -eq 'Warning' }).Count
+    $okCount = @($findings | Where-Object { $_.Status -eq 'OK' }).Count
 
     $sb = [System.Text.StringBuilder]::new()
 
@@ -2764,6 +3305,7 @@ $(Get-ReportCss)
 </header>
 <nav>
   <a href="#dashboard">Dashboard</a>
+  <a href="#findings">Findings</a>
   <a href="#tenant">Tenant</a>
   <a href="#domainauth">Domain Auth</a>
   <a href="#users">Users</a>
@@ -2791,6 +3333,11 @@ $(Get-ReportCss)
   <a href="#drift">Change Since Last Run</a>
 </nav>
 <main>
+<div class="toolbar no-print">
+  <input type="search" id="tableSearch" placeholder="Search all tables (e.g. critical, admin, MFA, forwarding)..." aria-label="Search report tables">
+  <button type="button" id="clearSearch">Clear</button>
+  <span id="searchSummary" class="search-summary" aria-live="polite"></span>
+</div>
 "@)
 
     $narrative = New-NarrativeSummary -Data $Data
@@ -2799,6 +3346,12 @@ $(Get-ReportCss)
     # ---- Dashboard ----
     [void]$sb.AppendLine('<h2 id="dashboard">Dashboard</h2><div class="dashboard">')
 
+    if ($findings.Count -gt 0) {
+        $findCls = if ($critCount -gt 0) { 'pill-bad' } elseif ($warnCount -gt 0) { 'pill-warn' } else { 'pill-good' }
+        [void]$sb.AppendLine(@"
+<div class="card"><div class="label">Actionable Findings</div><div class="value"><span class="pill $findCls">$critCount critical</span></div><div class="sub">$warnCount warning(s) &middot; $okCount ok</div></div>
+"@)
+    }
     if ($ti) {
         [void]$sb.AppendLine(@"
 <div class="card"><div class="label">Tenant</div><div class="value" style="font-size:16px">$([System.Net.WebUtility]::HtmlEncode($ti.DisplayName))</div><div class="sub">$($ti.DefaultDomain)</div></div>
@@ -2807,7 +3360,7 @@ $(Get-ReportCss)
     if ($u) {
         [void]$sb.AppendLine(@"
 <div class="card"><div class="label">Users</div><div class="value">$(Format-Number $u.Total)</div><div class="sub">$(Format-Number $u.Enabled) enabled &middot; $(Format-Number $u.Guests) guests</div></div>
-<div class="card"><div class="label">Stale Accounts (90d+)</div><div class="value">$(Format-Number $u.StaleOver90Days)</div><div class="sub">no recent sign-in</div></div>
+<div class="card"><div class="label">Stale Accounts ($($t.StaleAccountDays)d+)</div><div class="value">$(Format-Number $u.StaleOver90Days)</div><div class="sub">no recent sign-in</div></div>
 "@)
     }
     if ($g) {
@@ -2833,7 +3386,7 @@ $(Get-ReportCss)
 "@)
     }
     if ($mfa) {
-        $mfaClass = if ($mfa.PercentMfaCapable -ge 90) { 'pill-good' } elseif ($mfa.PercentMfaCapable -ge 60) { 'pill-warn' } else { 'pill-bad' }
+        $mfaClass = if ($mfa.PercentMfaCapable -ge $t.MfaGoodPercent) { 'pill-good' } elseif ($mfa.PercentMfaCapable -ge $t.MfaWarnPercent) { 'pill-warn' } else { 'pill-bad' }
         [void]$sb.AppendLine(@"
 <div class="card"><div class="label">MFA Capable</div><div class="value">$($mfa.PercentMfaCapable)%</div><div class="sub"><span class="pill $mfaClass">$(Format-Number $mfa.AdminsWithoutMfa) admins without MFA</span></div></div>
 "@)
@@ -2849,7 +3402,7 @@ $(Get-ReportCss)
 "@)
     }
     if ($sscore) {
-        $ssCls = if ($sscore.OverallPercent -ge 70) { 'pill-good' } elseif ($sscore.OverallPercent -ge 40) { 'pill-warn' } else { 'pill-bad' }
+        $ssCls = if ($sscore.OverallPercent -ge $t.SecureScoreGoodPercent) { 'pill-good' } elseif ($sscore.OverallPercent -ge $t.SecureScoreWarnPercent) { 'pill-warn' } else { 'pill-bad' }
         $catSummary = if ($sscore.Categories -and @($sscore.Categories).Count -gt 0) {
             $catParts = @($sscore.Categories | ForEach-Object {
                 $pctText = if ($null -ne $_.Percent) { "$($_.Percent)%" } else { 'N/A' }
@@ -2890,7 +3443,7 @@ $(Get-ReportCss)
     if ($appc) {
         $acCls = if ($appc.Expired -gt 0 -or $appc.Within30 -gt 0) { 'pill-bad' } elseif ($appc.ActionRequired -gt 0) { 'pill-warn' } else { 'pill-good' }
         [void]$sb.AppendLine(@"
-<div class="card"><div class="label">App Credentials &le;90d</div><div class="value">$(Format-Number $appc.ActionRequired)</div><div class="sub"><span class="pill $acCls">$(Format-Number $appc.Expired) expired &middot; $(Format-Number $appc.Within30) &le;30d</span></div></div>
+<div class="card"><div class="label">App Credentials &le;$($t.AppCredentialWarnDays)d</div><div class="value">$(Format-Number $appc.ActionRequired)</div><div class="sub"><span class="pill $acCls">$(Format-Number $appc.Expired) expired &middot; $(Format-Number $appc.Within30) &le;$($t.AppCredentialCriticalDays)d</span></div></div>
 "@)
     }
     if ($mf) {
@@ -2915,7 +3468,7 @@ $(Get-ReportCss)
     }
     if ($am) {
         $amPctText = if ($null -ne $am.MfaRegisteredPercent) { "$($am.MfaRegisteredPercent)%" } else { 'N/A' }
-        $amCls = if ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -ge 90) { 'pill-good' } elseif ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -ge 60) { 'pill-warn' } else { 'pill-bad' }
+        $amCls = if ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -ge $t.MfaGoodPercent) { 'pill-good' } elseif ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -ge $t.MfaWarnPercent) { 'pill-warn' } else { 'pill-bad' }
         [void]$sb.AppendLine(@"
 <div class="card"><div class="label">MFA Registered (Registration Report)</div><div class="value">$amPctText</div><div class="sub"><span class="pill $amCls">$(Format-Number $am.PasswordlessCapable) passwordless capable</span></div></div>
 "@)
@@ -2965,6 +3518,22 @@ $(Get-ReportCss)
 "@)
     }
     [void]$sb.AppendLine('</div>')
+
+    # ---- Findings & Remediation ----
+    [void]$sb.AppendLine('<h2 id="findings">Findings &amp; Remediation</h2>')
+    [void]$sb.AppendLine('<p class="note">Actionable checks across the report with suggested remediation guidance. Use the search box above to filter rows, or click a column heading to sort.</p>')
+    if ($findings.Count -gt 0) {
+        [void]$sb.AppendLine("<p class=""note"">$critCount critical, $warnCount warning, $okCount ok.</p>")
+        [void]$sb.AppendLine('<table class="findings"><tr><th>Status</th><th>Section</th><th>Check</th><th>Detail</th><th>Remediation</th></tr>')
+        foreach ($f in $findings) {
+            $fCls = switch ($f.Status) { 'Critical' { 'pill-bad' } 'Warning' { 'pill-warn' } 'OK' { 'pill-good' } default { 'pill-warn' } }
+            [void]$sb.AppendLine("<tr><td><span class=""pill $fCls"">$([System.Net.WebUtility]::HtmlEncode([string]$f.Status))</span></td><td>$([System.Net.WebUtility]::HtmlEncode([string]$f.Section))</td><td>$([System.Net.WebUtility]::HtmlEncode([string]$f.Check))</td><td>$([System.Net.WebUtility]::HtmlEncode([string]$f.Detail))</td><td>$([System.Net.WebUtility]::HtmlEncode([string]$f.Remediation))</td></tr>")
+        }
+        [void]$sb.AppendLine('</table>')
+    }
+    else {
+        [void]$sb.AppendLine('<p class="note">No findings were generated from the collected data.</p>')
+    }
 
     # ---- Tenant / Domains ----
     [void]$sb.AppendLine('<h2 id="tenant">Tenant &amp; Domains</h2>')
@@ -3027,7 +3596,7 @@ $(Get-ReportCss)
 <tr><th>Members / Guests</th><td>$(Format-Number $u.Members) / $(Format-Number $u.Guests)</td></tr>
 <tr><th>Cloud-only / Hybrid-synced</th><td>$(Format-Number $u.CloudOnly) / $(Format-Number $u.HybridSynced)</td></tr>
 <tr><th>Licensed / Unlicensed</th><td>$(Format-Number $u.Licensed) / $(Format-Number $u.Unlicensed)</td></tr>
-<tr><th>No sign-in in 90+ days</th><td>$(Format-Number $u.StaleOver90Days)</td></tr>
+<tr><th>No sign-in in $($t.StaleAccountDays)+ days</th><td>$(Format-Number $u.StaleOver90Days)</td></tr>
 </table>
 <p class="note">Full per-user detail ($(Format-Number $u.Total) rows) is included in the Markdown/CSV-friendly export; the HTML dashboard shows summary counts only to keep this page readable.</p>
 "@)
@@ -3058,7 +3627,8 @@ $(Get-ReportCss)
     if ($lic -and $lic.Detail) {
         [void]$sb.AppendLine('<table><tr><th>SKU</th><th>Consumed</th><th>Enabled</th><th>Available</th><th>% Used</th></tr>')
         foreach ($s in ($lic.Detail | Sort-Object PercentUsed -Descending)) {
-            $cls = if ($s.NearLimit) { 'pill-bad' } elseif ($s.PercentUsed -ge 75) { 'pill-warn' } else { 'pill-good' }
+            $licWarnThreshold = [math]::Max(0, $t.LicenseNearLimitPercent - 15)
+            $cls = if ($s.NearLimit) { 'pill-bad' } elseif ($s.PercentUsed -ge $licWarnThreshold) { 'pill-warn' } else { 'pill-good' }
             [void]$sb.AppendLine("<tr><td>$($s.SkuPartNumber)</td><td>$(Format-Number $s.Consumed)</td><td>$(Format-Number $s.Enabled)</td><td>$(Format-Number $s.Available)</td><td><span class=""pill $cls"">$($s.PercentUsed)%</span></td></tr>")
         }
         [void]$sb.AppendLine('</table>')
@@ -3104,7 +3674,7 @@ $(Get-ReportCss)
             [void]$sb.AppendLine('<p class="note">Commerce subscription lifecycle data could not be read from Graph - see warnings.</p>')
         }
         elseif ($li.SubscriptionCount -gt 0) {
-            [void]$sb.AppendLine("<p class=""note"">Subscriptions: $($li.SubscriptionCount) &middot; trials: $($li.TrialCount) &middot; due for lifecycle action within 90 days: $($li.ExpiringWithin90Days)</p>")
+            [void]$sb.AppendLine("<p class=""note"">Subscriptions: $($li.SubscriptionCount) &middot; trials: $($li.TrialCount) &middot; due for lifecycle action within $($t.SubscriptionExpiryWarnDays) days: $($li.ExpiringWithin90Days)</p>")
             [void]$sb.AppendLine('<table><tr><th>SKU</th><th>Status</th><th>Licenses</th><th>Trial</th><th>Next Lifecycle</th><th>Days Remaining</th></tr>')
             foreach ($sub in $li.Subscriptions) {
                 $subCls = if ($sub.ExpiringSoon) { 'pill-bad' } else { 'pill-good' }
@@ -3307,17 +3877,18 @@ $(Get-ReportCss)
     # ---- Application Credential Expiry ----
     [void]$sb.AppendLine('<h2 id="appcreds">Application Credential Expiry</h2>')
     if ($appc) {
+        $appMid = [int][math]::Floor(($t.AppCredentialCriticalDays + $t.AppCredentialWarnDays) / 2)
         [void]$sb.AppendLine(@"
-<p class="note">Client secrets and certificates on app registrations that are expired, expire within 90 days, or have no expiry set. An expired secret breaks integrations silently.</p>
+<p class="note">Client secrets and certificates on app registrations that are expired, expire within $($t.AppCredentialWarnDays) days, or have no expiry set. An expired secret breaks integrations silently.</p>
 <table>
 <tr><th>App registrations</th><td>$(Format-Number $appc.TotalApps)</td></tr>
 <tr><th>Credentials (secrets + certificates)</th><td>$(Format-Number $appc.TotalCredentials)</td></tr>
 <tr><th>Expired</th><td>$(Format-Number $appc.Expired)</td></tr>
-<tr><th>Expiring within 30 days</th><td>$(Format-Number $appc.Within30)</td></tr>
-<tr><th>Expiring in 31-60 days</th><td>$(Format-Number $appc.Within60)</td></tr>
-<tr><th>Expiring in 61-90 days</th><td>$(Format-Number $appc.Within90)</td></tr>
+<tr><th>Expiring within $($t.AppCredentialCriticalDays) days</th><td>$(Format-Number $appc.Within30)</td></tr>
+<tr><th>Expiring in $($t.AppCredentialCriticalDays + 1)-$appMid days</th><td>$(Format-Number $appc.Within60)</td></tr>
+<tr><th>Expiring in $($appMid + 1)-$($t.AppCredentialWarnDays) days</th><td>$(Format-Number $appc.Within90)</td></tr>
 <tr><th>No expiry set</th><td>$(Format-Number $appc.NoExpiry)</td></tr>
-<tr><th>Healthy (&gt;90 days)</th><td>$(Format-Number $appc.Healthy)</td></tr>
+<tr><th>Healthy (&gt;$($t.AppCredentialWarnDays) days)</th><td>$(Format-Number $appc.Healthy)</td></tr>
 </table>
 "@)
         if ($appc.Detail -and @($appc.Detail).Count -gt 0) {
@@ -3328,13 +3899,14 @@ $(Get-ReportCss)
             [void]$sb.AppendLine('<table><tr><th>App</th><th>Credential Type</th><th>Credential Name</th><th>Expires</th><th>Days Remaining</th><th>Status</th></tr>')
             foreach ($c in $shown) {
                 $cls = switch ($c.Bucket) { 'Expired' { 'pill-bad' }; 'Within30' { 'pill-bad' }; 'Within60' { 'pill-warn' }; 'Within90' { 'pill-warn' }; default { 'pill-warn' } }
-                $label = switch ($c.Bucket) { 'Expired' { 'Expired' }; 'Within30' { '<=30 days' }; 'Within60' { '31-60 days' }; 'Within90' { '61-90 days' }; default { 'No expiry set' } }
+                $appMid = [int][math]::Floor(($t.AppCredentialCriticalDays + $t.AppCredentialWarnDays) / 2)
+                $label = switch ($c.Bucket) { 'Expired' { 'Expired' }; 'Within30' { "<=$($t.AppCredentialCriticalDays) days" }; 'Within60' { "$($t.AppCredentialCriticalDays + 1)-$appMid days" }; 'Within90' { "$($appMid + 1)-$($t.AppCredentialWarnDays) days" }; default { 'No expiry set' } }
                 $daysText = if ($null -eq $c.DaysRemaining) { 'n/a' } elseif ($c.DaysRemaining -lt 0) { "$([math]::Abs($c.DaysRemaining)) day(s) ago" } else { "$($c.DaysRemaining)" }
                 [void]$sb.AppendLine("<tr><td>$([System.Net.WebUtility]::HtmlEncode($c.AppName))</td><td>$($c.CredentialType)</td><td>$([System.Net.WebUtility]::HtmlEncode($c.CredentialName))</td><td>$($c.Expires)</td><td>$daysText</td><td><span class=""pill $cls"">$label</span></td></tr>")
             }
             [void]$sb.AppendLine('</table>')
         } else {
-            [void]$sb.AppendLine('<p class="note">No credentials are expired, expiring within 90 days, or missing an expiry date.</p>')
+            [void]$sb.AppendLine("<p class=""note"">No credentials are expired, expiring within $($t.AppCredentialWarnDays) days, or missing an expiry date.</p>")
         }
     } else {
         [void]$sb.AppendLine('<div class="skipped">Application credential data unavailable - see warnings.</div>')
@@ -3344,8 +3916,8 @@ $(Get-ReportCss)
     [void]$sb.AppendLine('<h2 id="exo">Exchange Online</h2>')
     if ($exo) {
         [void]$sb.AppendLine('<table><tr><th>Mailbox Type</th><th>Count</th></tr>')
-        foreach ($t in $exo.MailboxesByType) {
-            [void]$sb.AppendLine("<tr><td>$($t.Type)</td><td>$(Format-Number $t.Count)</td></tr>")
+        foreach ($mbxType in $exo.MailboxesByType) {
+            [void]$sb.AppendLine("<tr><td>$($mbxType.Type)</td><td>$(Format-Number $mbxType.Count)</td></tr>")
         }
         [void]$sb.AppendLine('</table>')
         [void]$sb.AppendLine(@"
@@ -3656,7 +4228,7 @@ $(Get-ReportCss)
 <tr><th>Entra compliant / managed</th><td>$(Format-Number $dev.EntraCompliantCount) / $(Format-Number $dev.EntraManagedCount)</td></tr>
 <tr><th>Unmanaged devices</th><td>$(Format-Number $dev.UnmanagedCount)</td></tr>
 <tr><th>Registered / Joined / Hybrid joined</th><td>$(Format-Number $dev.RegisteredCount) / $(Format-Number $dev.JoinedCount) / $(Format-Number $dev.HybridJoinedCount)</td></tr>
-<tr><th>No sign-in in 90+ days or never</th><td>$(Format-Number $dev.StaleDeviceCount)</td></tr>
+<tr><th>No sign-in in $($t.StaleDeviceDays)+ days or never</th><td>$(Format-Number $dev.StaleDeviceCount)</td></tr>
 </table>
 "@)
         if ($dev.PlatformBreakdown -and @($dev.PlatformBreakdown).Count -gt 0) {
@@ -3789,7 +4361,7 @@ $(Get-ReportCss)
 "@)
         foreach ($cat in $categories) {
             $catPct = if ($null -ne $cat.Percent) { "$($cat.Percent)%" } else { 'N/A' }
-            $catCls = if ($null -ne $cat.Percent -and $cat.Percent -ge 70) { 'pill-good' } elseif ($null -ne $cat.Percent -and $cat.Percent -ge 40) { 'pill-warn' } else { 'pill-bad' }
+            $catCls = if ($null -ne $cat.Percent -and $cat.Percent -ge $t.SecureScoreGoodPercent) { 'pill-good' } elseif ($null -ne $cat.Percent -and $cat.Percent -ge $t.SecureScoreWarnPercent) { 'pill-warn' } else { 'pill-bad' }
             [void]$sb.AppendLine("<tr><td>$([System.Net.WebUtility]::HtmlEncode([string]$cat.Name))</td><td><span class=""pill $catCls"">$catPct</span></td><td>$($cat.ControlCount)</td></tr>")
         }
         [void]$sb.AppendLine('</table>')
@@ -3853,12 +4425,26 @@ $(Get-ReportCss)
         [void]$sb.AppendLine('<div class="skipped">Sample report - drift comparison is disabled in sample mode and no snapshot was written.</div>')
     }
     elseif ($drift -and $drift.PreviousCapturedAt) {
-        if ($drift.Changes -and $drift.Changes.Count -gt 0) {
-            [void]$sb.AppendLine("<p class=""note"">Compared against the run captured $($drift.PreviousCapturedAt):</p><table><tr><th>Change</th></tr>")
-            foreach ($c in $drift.Changes) { [void]$sb.AppendLine("<tr><td>$([System.Net.WebUtility]::HtmlEncode($c))</td></tr>") }
+        $metricChanges = @($drift.Changes | Where-Object { $null -ne $_ })
+        $objectChanges = @()
+        if ($drift.PSObject.Properties['ObjectChanges'] -and $drift.ObjectChanges) {
+            $objectChanges = @($drift.ObjectChanges | Where-Object { $null -ne $_ })
+        }
+        if ($metricChanges.Count -gt 0) {
+            [void]$sb.AppendLine("<p class=""note"">Metric changes compared against the run captured $($drift.PreviousCapturedAt):</p><table><tr><th>Change</th></tr>")
+            foreach ($c in $metricChanges) { [void]$sb.AppendLine("<tr><td>$([System.Net.WebUtility]::HtmlEncode($c))</td></tr>") }
             [void]$sb.AppendLine('</table>')
-        } else {
-            [void]$sb.AppendLine("<p class=""note"">No change in tracked metrics since the run captured $($drift.PreviousCapturedAt).</p>")
+        }
+        if ($objectChanges.Count -gt 0) {
+            [void]$sb.AppendLine("<p class=""note"">Per-object changes compared against the run captured $($drift.PreviousCapturedAt):</p><table><tr><th>Area</th><th>Change</th><th>Object</th></tr>")
+            foreach ($oc in $objectChanges) {
+                $ocCls = if ($oc.ChangeType -eq 'Added') { 'pill-warn' } else { 'pill-neutral' }
+                [void]$sb.AppendLine("<tr><td>$([System.Net.WebUtility]::HtmlEncode([string]$oc.Area))</td><td><span class=""pill $ocCls"">$([System.Net.WebUtility]::HtmlEncode([string]$oc.ChangeType))</span></td><td>$([System.Net.WebUtility]::HtmlEncode([string]$oc.Object))</td></tr>")
+            }
+            [void]$sb.AppendLine('</table>')
+        }
+        if ($metricChanges.Count -eq 0 -and $objectChanges.Count -eq 0) {
+            [void]$sb.AppendLine("<p class=""note"">No change in tracked metrics or objects since the run captured $($drift.PreviousCapturedAt).</p>")
         }
     } else {
         [void]$sb.AppendLine('<div class="skipped">No prior run found for this tenant in this output location - this is the baseline. Future runs will show drift here.</div>')
@@ -3876,9 +4462,112 @@ $(Get-ReportCss)
     [void]$sb.AppendLine(@"
 </main>
 <footer>Generated $($Data.Meta.GeneratedAt) &middot; Get-TenantConfigReport.ps1</footer>
-</body>
-</html>
 "@)
+
+    $reportScript = @'
+<script>
+(function () {
+  'use strict';
+  var searchInput = document.getElementById('tableSearch');
+  var searchSummary = document.getElementById('searchSummary');
+
+  function isHeaderRow(row) {
+    if (!row || !row.cells || row.cells.length === 0) { return false; }
+    for (var i = 0; i < row.cells.length; i++) {
+      if (row.cells[i].tagName !== 'TH') { return false; }
+    }
+    return true;
+  }
+
+  function cellSortValue(row, index) {
+    var cell = row.cells[index];
+    if (!cell) { return ''; }
+    var explicit = cell.getAttribute('data-sort');
+    if (explicit !== null) { return explicit; }
+    return (cell.textContent || '').trim();
+  }
+
+  function parseNumber(value) {
+    var cleaned = value.replace(/,/g, '').replace(/%$/, '').trim();
+    if (cleaned === '' || !/^-?\d+(\.\d+)?$/.test(cleaned)) { return null; }
+    var n = parseFloat(cleaned);
+    return isNaN(n) ? null : n;
+  }
+
+  function compareValues(a, b) {
+    var na = parseNumber(a);
+    var nb = parseNumber(b);
+    if (na !== null && nb !== null) { return na - nb; }
+    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  var tables = Array.prototype.slice.call(document.querySelectorAll('table'));
+  tables.forEach(function (table) {
+    var rows = Array.prototype.slice.call(table.rows);
+    if (rows.length === 0 || !isHeaderRow(rows[0])) { return; }
+    var headerRow = rows[0];
+    table.classList.add('sortable');
+    Array.prototype.forEach.call(headerRow.cells, function (th, index) {
+      th.setAttribute('tabindex', '0');
+      th.setAttribute('role', 'button');
+      th.classList.add('sortable-header');
+      function sortByColumn() {
+        var ascending = th.getAttribute('aria-sort') !== 'ascending';
+        Array.prototype.forEach.call(headerRow.cells, function (other) {
+          other.removeAttribute('aria-sort');
+        });
+        th.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+        var dataRows = Array.prototype.slice.call(table.rows).filter(function (r) { return r !== headerRow; });
+        dataRows.sort(function (r1, r2) {
+          var cmp = compareValues(cellSortValue(r1, index), cellSortValue(r2, index));
+          return ascending ? cmp : -cmp;
+        });
+        var body = headerRow.parentNode;
+        dataRows.forEach(function (r) { body.appendChild(r); });
+      }
+      th.addEventListener('click', sortByColumn);
+      th.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); sortByColumn(); }
+      });
+    });
+  });
+
+  function applySearch() {
+    var query = (searchInput && searchInput.value ? searchInput.value : '').trim().toLowerCase();
+    var total = 0;
+    var shown = 0;
+    tables.forEach(function (table) {
+      Array.prototype.forEach.call(table.rows, function (row) {
+        if (isHeaderRow(row)) { return; }
+        total++;
+        var text = (row.textContent || '').toLowerCase();
+        var match = !query || text.indexOf(query) !== -1;
+        row.style.display = match ? '' : 'none';
+        if (match) { shown++; }
+      });
+    });
+    if (searchSummary) {
+      searchSummary.textContent = query ? (shown + ' of ' + total + ' rows match "' + query + '"') : '';
+    }
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener('input', applySearch);
+    var clearButton = document.getElementById('clearSearch');
+    if (clearButton) {
+      clearButton.addEventListener('click', function () {
+        searchInput.value = '';
+        applySearch();
+        searchInput.focus();
+      });
+    }
+  }
+})();
+</script>
+'@
+    [void]$sb.AppendLine($reportScript)
+    [void]$sb.AppendLine('</body>')
+    [void]$sb.AppendLine('</html>')
 
     return $sb.ToString()
 }
@@ -3910,6 +4599,13 @@ function New-MarkdownReport {
     $ext  = $Data.ExternalCollaboration
     $dev  = $Data.Devices
     $ag   = $Data.AuditGovernance
+    $t    = Get-ReportThresholds -Data $Data
+    if ($Data.Contains('Findings') -and $null -ne $Data['Findings']) {
+        $findings = @($Data['Findings'])
+    }
+    else {
+        $findings = @(Get-ReportFindings -Data $Data)
+    }
 
     $md = [System.Text.StringBuilder]::new()
     [void]$md.AppendLine("# Tenant Configuration Report$(if ($ti) { " - $($ti.DisplayName)" })")
@@ -3922,7 +4618,7 @@ function New-MarkdownReport {
 
     [void]$md.AppendLine("## Dashboard Summary`n")
     if ($ti)  { [void]$md.AppendLine("- **Tenant:** $($ti.DisplayName) ($($ti.DefaultDomain))") }
-    if ($u)   { [void]$md.AppendLine("- **Users:** $($u.Total) total, $($u.Enabled) enabled, $($u.Guests) guests, $($u.StaleOver90Days) stale (90d+)") }
+    if ($u)   { [void]$md.AppendLine("- **Users:** $($u.Total) total, $($u.Enabled) enabled, $($u.Guests) guests, $($u.StaleOver90Days) stale ($($t.StaleAccountDays)d+)") }
     if ($g)   { [void]$md.AppendLine("- **Groups:** $($g.Total) total, $($g.OwnerlessGroups) ownerless") }
     if ($lic -and $lic.Detail) { [void]$md.AppendLine("- **License SKUs:** $(@($lic.Detail).Count)") }
     if ($roles) { [void]$md.AppendLine("- **Global Admins:** $($roles.GlobalAdminCount)") }
@@ -3933,9 +4629,9 @@ function New-MarkdownReport {
     if ($sscore) { [void]$md.AppendLine("- **Secure Score:** $($sscore.OverallPercent)% overall, Identity: $(if ($null -ne $sscore.IdentityPercent) { "$($sscore.IdentityPercent)%" } else { 'N/A' }), Device: $(if ($null -ne $sscore.DevicePercent) { "$($sscore.DevicePercent)%" } else { 'N/A' })") }
     if ($da) { [void]$md.AppendLine("- **Domain Auth:** $($da.DomainsChecked) domain(s) checked, $($da.DomainsWithIssues) with SPF/DKIM/DMARC gaps") }
     if ($pim) { [void]$md.AppendLine("- **Privileged Access:** $($pim.TotalActive) active assignment(s), $($pim.PermanentCount) permanent, $($pim.EligibleCount) eligible") }
-    if ($appc) { [void]$md.AppendLine("- **App Credentials:** $($appc.ActionRequired) actionable ($($appc.Expired) expired, $($appc.Within30) expiring within 30 days)") }
+    if ($appc) { [void]$md.AppendLine("- **App Credentials:** $($appc.ActionRequired) actionable ($($appc.Expired) expired, $($appc.Within30) expiring within $($t.AppCredentialCriticalDays) days)") }
     if ($mf) { [void]$md.AppendLine("- **Mail Forwarding:** $($mf.ExternalForwardingCount) external forward(s), $($mf.InboxRuleSuspiciousCount) suspicious inbox rule(s)") }
-    if ($li) { [void]$md.AppendLine("- **License Intelligence:** $(@($li.Capabilities | Where-Object { $_.Detected }).Count)/$(@($li.Capabilities).Count) capabilities detected, $($li.GroupLicenseErrorCount) group license error(s), $($li.ExpiringWithin90Days) subscription(s) expiring within 90 days") }
+    if ($li) { [void]$md.AppendLine("- **License Intelligence:** $(@($li.Capabilities | Where-Object { $_.Detected }).Count)/$(@($li.Capabilities).Count) capabilities detected, $($li.GroupLicenseErrorCount) group license error(s), $($li.ExpiringWithin90Days) subscription(s) expiring within $($t.SubscriptionExpiryWarnDays) days") }
     if ($ru) { [void]$md.AppendLine("- **Risky Users:** $($ru.OpenCount) open ($($ru.AtRisk) at risk, $($ru.ConfirmedCompromised) confirmed compromised)") }
     if ($am) { [void]$md.AppendLine("- **Auth Methods Registration:** MFA registered $(if ($null -ne $am.MfaRegisteredPercent) { "$($am.MfaRegisteredPercent)%" } else { 'N/A' }), passwordless capable $($am.PasswordlessCapable)") }
     if ($exs) { [void]$md.AppendLine("- **Exchange Security:** unified audit log $(if ($exs.UnifiedAuditLogEnabled -eq $true) { 'enabled' } elseif ($exs.UnifiedAuditLogEnabled -eq $false) { 'disabled' } else { 'unknown' }), Safe Links policies $($exs.SafeLinksEnabledCount), Safe Attachments policies $($exs.SafeAttachmentsEnabledCount)") }
@@ -3943,6 +4639,21 @@ function New-MarkdownReport {
     if ($ext) { [void]$md.AppendLine("- **External Collaboration:** default inbound $($ext.DefaultInboundAccessType), $($ext.PartnerCount) configured partner(s)") }
     if ($dev) { [void]$md.AppendLine("- **Devices:** $($dev.DevicesTotal) Entra device(s), $($dev.UnmanagedCount) unmanaged, $($dev.IntuneNonCompliant) non-compliant Intune device(s)") }
     if ($ag) { [void]$md.AppendLine("- **Audit & Governance:** audit log config $(if ($ag.AuditLogConfigAvailable) { 'available' } else { 'unavailable' }), $($ag.AccessReviewCount) access review(s), $($ag.AccessPackageCount) access package(s)") }
+
+    [void]$md.AppendLine("`n## Findings & Remediation`n")
+    if ($findings.Count -gt 0) {
+        $mdCrit = @($findings | Where-Object { $_.Status -eq 'Critical' }).Count
+        $mdWarn = @($findings | Where-Object { $_.Status -eq 'Warning' }).Count
+        $mdOk = @($findings | Where-Object { $_.Status -eq 'OK' }).Count
+        [void]$md.AppendLine("$mdCrit critical, $mdWarn warning, $mdOk ok. Remediation guidance is included for every check.`n")
+        [void]$md.AppendLine("| Status | Section | Check | Detail | Remediation |`n|---|---|---|---|---|")
+        foreach ($f in $findings) {
+            [void]$md.AppendLine("| $(Format-MarkdownCell $f.Status) | $(Format-MarkdownCell $f.Section) | $(Format-MarkdownCell $f.Check) | $(Format-MarkdownCell $f.Detail) | $(Format-MarkdownCell $f.Remediation) |")
+        }
+    }
+    else {
+        [void]$md.AppendLine('No findings were generated from the collected data.')
+    }
 
     if ($ti) {
         [void]$md.AppendLine("`n## Tenant & Domains`n")
@@ -3968,7 +4679,7 @@ function New-MarkdownReport {
     if ($u) {
         [void]$md.AppendLine("`n## Users`n")
         [void]$md.AppendLine("| Metric | Value |`n|---|---|")
-        [void]$md.AppendLine("| Total | $($u.Total) |`n| Enabled / Disabled | $($u.Enabled) / $($u.Disabled) |`n| Members / Guests | $($u.Members) / $($u.Guests) |`n| Cloud-only / Hybrid | $($u.CloudOnly) / $($u.HybridSynced) |`n| Licensed / Unlicensed | $($u.Licensed) / $($u.Unlicensed) |`n| Stale 90d+ | $($u.StaleOver90Days) |")
+        [void]$md.AppendLine("| Total | $($u.Total) |`n| Enabled / Disabled | $($u.Enabled) / $($u.Disabled) |`n| Members / Guests | $($u.Members) / $($u.Guests) |`n| Cloud-only / Hybrid | $($u.CloudOnly) / $($u.HybridSynced) |`n| Licensed / Unlicensed | $($u.Licensed) / $($u.Unlicensed) |`n| Stale $($t.StaleAccountDays)d+ | $($u.StaleOver90Days) |")
         [void]$md.AppendLine("`n### Full User Detail`n")
         [void]$md.AppendLine("| Name | UPN | Enabled | Type | Synced | Licensed | Last Sign-in |`n|---|---|---|---|---|---|---|")
         foreach ($row in $u.Detail) {
@@ -4014,7 +4725,7 @@ function New-MarkdownReport {
         }
         if ($li.SubscriptionDataAvailable -and $li.SubscriptionCount -gt 0) {
             [void]$md.AppendLine("`n### Commerce Subscriptions`n")
-            [void]$md.AppendLine("Subscriptions: $($li.SubscriptionCount) · trials: $($li.TrialCount) · due for lifecycle action within 90 days: $($li.ExpiringWithin90Days)`n")
+            [void]$md.AppendLine("Subscriptions: $($li.SubscriptionCount) · trials: $($li.TrialCount) · due for lifecycle action within $($t.SubscriptionExpiryWarnDays) days: $($li.ExpiringWithin90Days)`n")
             [void]$md.AppendLine("| SKU | Status | Licenses | Trial | Next Lifecycle | Days Remaining |`n|---|---|---|---|---|---|")
             foreach ($sub in $li.Subscriptions) {
                 $daysText = if ($null -ne $sub.DaysUntilLifecycle) { "$($sub.DaysUntilLifecycle)" } else { 'n/a' }
@@ -4132,23 +4843,25 @@ function New-MarkdownReport {
     if ($appc) {
         [void]$md.AppendLine("`n## Application Credential Expiry`n")
         [void]$md.AppendLine("| Metric | Value |`n|---|---|")
-        [void]$md.AppendLine("| App registrations | $($appc.TotalApps) |`n| Credentials (secrets + certificates) | $($appc.TotalCredentials) |`n| Expired | $($appc.Expired) |`n| Expiring within 30 days | $($appc.Within30) |`n| Expiring in 31-60 days | $($appc.Within60) |`n| Expiring in 61-90 days | $($appc.Within90) |`n| No expiry set | $($appc.NoExpiry) |`n| Healthy (>90 days) | $($appc.Healthy) |")
+        $mdAppMid = [int][math]::Floor(($t.AppCredentialCriticalDays + $t.AppCredentialWarnDays) / 2)
+        [void]$md.AppendLine("| App registrations | $($appc.TotalApps) |`n| Credentials (secrets + certificates) | $($appc.TotalCredentials) |`n| Expired | $($appc.Expired) |`n| Expiring within $($t.AppCredentialCriticalDays) days | $($appc.Within30) |`n| Expiring in $($t.AppCredentialCriticalDays + 1)-$mdAppMid days | $($appc.Within60) |`n| Expiring in $($mdAppMid + 1)-$($t.AppCredentialWarnDays) days | $($appc.Within90) |`n| No expiry set | $($appc.NoExpiry) |`n| Healthy (>$($t.AppCredentialWarnDays) days) | $($appc.Healthy) |")
         if ($appc.Detail -and @($appc.Detail).Count -gt 0) {
             [void]$md.AppendLine("`n| App | Credential Type | Credential Name | Expires | Days Remaining | Status |`n|---|---|---|---|---|---|")
             foreach ($c in $appc.Detail) {
-                $label = switch ($c.Bucket) { 'Expired' { 'Expired' }; 'Within30' { '<=30 days' }; 'Within60' { '31-60 days' }; 'Within90' { '61-90 days' }; default { 'No expiry set' } }
+                $mdAppMid = [int][math]::Floor(($t.AppCredentialCriticalDays + $t.AppCredentialWarnDays) / 2)
+                $label = switch ($c.Bucket) { 'Expired' { 'Expired' }; 'Within30' { "<=$($t.AppCredentialCriticalDays) days" }; 'Within60' { "$($t.AppCredentialCriticalDays + 1)-$mdAppMid days" }; 'Within90' { "$($mdAppMid + 1)-$($t.AppCredentialWarnDays) days" }; default { 'No expiry set' } }
                 $daysText = if ($null -eq $c.DaysRemaining) { 'n/a' } elseif ($c.DaysRemaining -lt 0) { "$([math]::Abs($c.DaysRemaining)) day(s) ago" } else { "$($c.DaysRemaining)" }
                 [void]$md.AppendLine("| $($c.AppName) | $($c.CredentialType) | $($c.CredentialName) | $($c.Expires) | $daysText | $label |")
             }
         } else {
-            [void]$md.AppendLine("`nNo credentials are expired, expiring within 90 days, or missing an expiry date.")
+            [void]$md.AppendLine("`nNo credentials are expired, expiring within $($t.AppCredentialWarnDays) days, or missing an expiry date.")
         }
     }
 
     if ($exo) {
         [void]$md.AppendLine("`n## Exchange Online`n")
         [void]$md.AppendLine("| Mailbox Type | Count |`n|---|---|")
-        foreach ($t in $exo.MailboxesByType) { [void]$md.AppendLine("| $($t.Type) | $($t.Count) |") }
+        foreach ($mbxType in $exo.MailboxesByType) { [void]$md.AppendLine("| $($mbxType.Type) | $($mbxType.Count) |") }
         [void]$md.AppendLine("`n| Metric | Value |`n|---|---|")
         [void]$md.AppendLine("| Total Mailboxes | $($exo.TotalMailboxes) |`n| Mail Flow Rules | $($exo.TransportRuleCount) |`n| Inbound Connectors | $($exo.InboundConnectorCount) |`n| Outbound Connectors | $($exo.OutboundConnectorCount) |")
     }
@@ -4359,7 +5072,7 @@ function New-MarkdownReport {
         [void]$md.AppendLine("| Entra compliant / managed | $($dev.EntraCompliantCount) / $($dev.EntraManagedCount) |")
         [void]$md.AppendLine("| Unmanaged | $($dev.UnmanagedCount) |")
         [void]$md.AppendLine("| Registered / Joined / Hybrid joined | $($dev.RegisteredCount) / $($dev.JoinedCount) / $($dev.HybridJoinedCount) |")
-        [void]$md.AppendLine("| No sign-in in 90+ days or never | $($dev.StaleDeviceCount) |")
+        [void]$md.AppendLine("| No sign-in in $($t.StaleDeviceDays)+ days or never | $($dev.StaleDeviceCount) |")
         if ($dev.PlatformBreakdown -and @($dev.PlatformBreakdown).Count -gt 0) {
             [void]$md.AppendLine("`n| Platform | Devices |`n|---|---|")
             foreach ($p in $dev.PlatformBreakdown) { [void]$md.AppendLine("| $($p.Platform) | $($p.Count) |") }
@@ -4505,11 +5218,24 @@ function New-MarkdownReport {
         [void]$md.AppendLine('Sample report - drift comparison is disabled in sample mode and no snapshot was written.')
     }
     elseif ($drift -and $drift.PreviousCapturedAt) {
-        if ($drift.Changes -and $drift.Changes.Count -gt 0) {
-            [void]$md.AppendLine("Compared against the run captured $($drift.PreviousCapturedAt):`n")
-            foreach ($c in $drift.Changes) { [void]$md.AppendLine("- $c") }
-        } else {
-            [void]$md.AppendLine("No change in tracked metrics since the run captured $($drift.PreviousCapturedAt).")
+        $mdMetricChanges = @($drift.Changes | Where-Object { $null -ne $_ })
+        $mdObjectChanges = @()
+        if ($drift.PSObject.Properties['ObjectChanges'] -and $drift.ObjectChanges) {
+            $mdObjectChanges = @($drift.ObjectChanges | Where-Object { $null -ne $_ })
+        }
+        if ($mdMetricChanges.Count -gt 0) {
+            [void]$md.AppendLine("Metric changes compared against the run captured $($drift.PreviousCapturedAt):`n")
+            foreach ($c in $mdMetricChanges) { [void]$md.AppendLine("- $c") }
+        }
+        if ($mdObjectChanges.Count -gt 0) {
+            [void]$md.AppendLine("`nPer-object changes compared against the run captured $($drift.PreviousCapturedAt):`n")
+            [void]$md.AppendLine("| Area | Change | Object |`n|---|---|---|")
+            foreach ($oc in $mdObjectChanges) {
+                [void]$md.AppendLine("| $(Format-MarkdownCell $oc.Area) | $(Format-MarkdownCell $oc.ChangeType) | $(Format-MarkdownCell $oc.Object) |")
+            }
+        }
+        if ($mdMetricChanges.Count -eq 0 -and $mdObjectChanges.Count -eq 0) {
+            [void]$md.AppendLine("No change in tracked metrics or objects since the run captured $($drift.PreviousCapturedAt).")
         }
     } else {
         [void]$md.AppendLine('No prior run found for this tenant in this output location - this is the baseline.')
@@ -4579,6 +5305,7 @@ function New-NarrativeSummary {
     $dev  = $Data.Devices
     $ag   = $Data.AuditGovernance
     $spo  = $Data.SharePoint
+    $t    = Get-ReportThresholds -Data $Data
 
     # Informational lead - not a concern, just orients the reader. Kept separate from $points
     # so the "N item(s) worth a closer look" count below only reflects actual concerns.
@@ -4587,7 +5314,7 @@ function New-NarrativeSummary {
     $points = [System.Collections.Generic.List[string]]::new()
 
     if ($u -and $null -ne $u.StaleOver90Days -and $u.StaleOver90Days -gt 0) {
-        $points.Add("$(Format-Number $u.StaleOver90Days) enabled account(s) with no sign-in in 90+ days")
+        $points.Add("$(Format-Number $u.StaleOver90Days) enabled account(s) with no sign-in in $($t.StaleAccountDays)+ days")
     }
     if ($roles) {
         if ($roles.GlobalAdminCount -lt 2) {
@@ -4621,16 +5348,16 @@ function New-NarrativeSummary {
             $points.Add("permissive user settings still enabled: $($permissive -join ', ')")
         }
     }
-    if ($sscore -and $sscore.OverallPercent -lt 50) {
+    if ($sscore -and $sscore.OverallPercent -lt $t.SecureScoreWarnPercent) {
         $points.Add("overall Secure Score is low at $($sscore.OverallPercent)%")
     }
     if ($appc) {
         $urgent = $appc.Expired + $appc.Within30
         if ($urgent -gt 0) {
-            $points.Add("$urgent app credential(s) expired or expiring within 30 days")
+            $points.Add("$urgent app credential(s) expired or expiring within $($t.AppCredentialCriticalDays) days")
         }
         elseif ($appc.ActionRequired -gt 0) {
-            $points.Add("$($appc.ActionRequired) app credential(s) expiring within 90 days or with no expiry set")
+            $points.Add("$($appc.ActionRequired) app credential(s) expiring within $($t.AppCredentialWarnDays) days or with no expiry set")
         }
     }
     if ($mf) {
@@ -4668,7 +5395,7 @@ function New-NarrativeSummary {
         }
     }
     if ($am) {
-        if ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -lt 90) {
+        if ($null -ne $am.MfaRegisteredPercent -and $am.MfaRegisteredPercent -lt $t.MfaGoodPercent) {
             $points.Add("only $($am.MfaRegisteredPercent)% of users are registered for MFA (authentication methods registration report)")
         }
         if (-not $adminMfaNoted -and $am.AdminsWithoutMfa -gt 0) {
@@ -4754,7 +5481,7 @@ function New-NarrativeSummary {
             $points.Add("$($li.GroupLicenseErrorCount) group-based licensing assignment error(s)")
         }
         if ($li.ExpiringWithin90Days -gt 0) {
-            $points.Add("$($li.ExpiringWithin90Days) subscription(s) due for lifecycle action within 90 days")
+            $points.Add("$($li.ExpiringWithin90Days) subscription(s) due for lifecycle action within $($t.SubscriptionExpiryWarnDays) days")
         }
     }
 
@@ -4778,6 +5505,105 @@ function Get-DriftSnapshotPath {
 
 function Get-CurrentMetricsSnapshot {
     param([Parameter(Mandatory)][hashtable]$Data)
+
+    # Per-object lists captured alongside the scalar metrics so drift detection can report which
+    # specific objects were added or removed between runs. Each list stays $null when its source
+    # section was unavailable, so older snapshots (and skipped collections) remain comparable.
+    $globalAdminMembers = $null
+    if ($Data.AdminRoles -and $Data.AdminRoles.Detail) {
+        $globalAdminMembers = [string[]]@($Data.AdminRoles.Detail |
+            Where-Object { $_.RoleName -eq 'Global Administrator' } |
+            ForEach-Object { ([string]$_.Members) -split ',\s*' } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
+
+    $allAdminRoleMembers = $null
+    if ($Data.AdminRoles -and $Data.AdminRoles.Detail) {
+        $allAdminRoleMembers = [string[]]@($Data.AdminRoles.Detail |
+            ForEach-Object {
+                $roleName = [string]$_.RoleName
+                ([string]$_.Members) -split ',\s*' | Where-Object { $_ } | ForEach-Object { "$roleName|$_" }
+            } |
+            Sort-Object -Unique)
+    }
+
+    $conditionalAccessPolicies = $null
+    if ($Data.ConditionalAccess -and $null -ne $Data.ConditionalAccess.Detail) {
+        $conditionalAccessPolicies = [string[]]@($Data.ConditionalAccess.Detail |
+            Where-Object { $_ } |
+            ForEach-Object { "$($_.DisplayName) [$($_.State)]" } |
+            Sort-Object -Unique)
+    }
+
+    $permanentPrivilegedAssignments = $null
+    if ($Data.PrivilegedAccess -and $null -ne $Data.PrivilegedAccess.Detail) {
+        $permanentPrivilegedAssignments = [string[]]@($Data.PrivilegedAccess.Detail |
+            Where-Object { $_.AssignmentType -eq 'Permanent' } |
+            ForEach-Object { "$($_.RoleName)|$($_.PrincipalName)" } |
+            Sort-Object -Unique)
+    }
+
+    $riskyUserNames = $null
+    if ($Data.RiskyUsers -and $null -ne $Data.RiskyUsers.Users) {
+        $riskyUserNames = [string[]]@($Data.RiskyUsers.Users |
+            Where-Object { $_ } |
+            ForEach-Object { if ($_.DisplayName) { [string]$_.DisplayName } else { [string]$_.UserPrincipalName } } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
+
+    $appCredentialKeys = $null
+    if ($Data.AppCredentials -and $null -ne $Data.AppCredentials.Detail) {
+        $appCredentialKeys = [string[]]@($Data.AppCredentials.Detail |
+            Where-Object { $_ } |
+            ForEach-Object { "$($_.AppName)|$($_.CredentialType)|$($_.CredentialName)|$($_.Expires)" } |
+            Sort-Object -Unique)
+    }
+
+    $externalForwardingKeys = $null
+    if ($Data.MailboxForwarding -and $null -ne $Data.MailboxForwarding.ExternalForwards) {
+        $externalForwardingKeys = [string[]]@($Data.MailboxForwarding.ExternalForwards |
+            Where-Object { $_ } |
+            ForEach-Object { "$($_.Mailbox) -> $($_.ForwardingTarget)" } |
+            Sort-Object -Unique)
+    }
+
+    $nonCompliantDeviceNames = $null
+    if ($Data.Devices -and $null -ne $Data.Devices.NonCompliantDevices) {
+        $nonCompliantDeviceNames = [string[]]@($Data.Devices.NonCompliantDevices |
+            Where-Object { $_ } |
+            ForEach-Object { [string]$_.DeviceName } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
+
+    $domainsWithoutDmarcKeys = $null
+    if ($Data.DomainAuth -and $null -ne $Data.DomainAuth.Detail) {
+        $domainsWithoutDmarcKeys = [string[]]@($Data.DomainAuth.Detail |
+            Where-Object { $_ -and $_.DmarcPolicy -notin @('Reject', 'Quarantine') } |
+            ForEach-Object { [string]$_.Domain } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
+
+    $anonymousSharingSiteUrls = $null
+    if ($Data.SharePoint -and $null -ne $Data.SharePoint.SiteOverrides) {
+        $anonymousSharingSiteUrls = [string[]]@($Data.SharePoint.SiteOverrides |
+            Where-Object { $_ -and $_.SharingCapability -eq 'ExternalUserAndGuestSharing' } |
+            ForEach-Object { [string]$_.Url } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
+
+    $ownerlessSiteKeys = $null
+    if ($Data.SharePoint -and $null -ne $Data.SharePoint.OwnerlessSites) {
+        $ownerlessSiteKeys = [string[]]@($Data.SharePoint.OwnerlessSites |
+            Where-Object { $_ } |
+            ForEach-Object { if ($_.Url) { [string]$_.Url } else { [string]$_.Title } } |
+            Where-Object { $_ } |
+            Sort-Object -Unique)
+    }
 
     [PSCustomObject]@{
         CapturedAt          = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
@@ -4806,6 +5632,19 @@ function Get-CurrentMetricsSnapshot {
         SubscriptionsExpiringSoon        = if ($Data.LicenseIntelligence) { $Data.LicenseIntelligence.ExpiringWithin90Days } else { $null }
         AnonymousSharingSites            = if ($Data.SharePoint) { $Data.SharePoint.AnonymousSiteCount } else { $null }
         OwnerlessSites                   = if ($Data.SharePoint) { $Data.SharePoint.OwnerlessSiteCount } else { $null }
+
+        # Per-object arrays (richer drift detail)
+        GlobalAdminMembers               = $globalAdminMembers
+        AllAdminRoleMembers              = $allAdminRoleMembers
+        ConditionalAccessPolicies        = $conditionalAccessPolicies
+        PermanentPrivilegedAssignmentKeys = $permanentPrivilegedAssignments
+        RiskyUserNames                   = $riskyUserNames
+        AppCredentialKeys                = $appCredentialKeys
+        ExternalForwardingKeys           = $externalForwardingKeys
+        NonCompliantDeviceNames          = $nonCompliantDeviceNames
+        DomainsWithoutDmarcKeys          = $domainsWithoutDmarcKeys
+        AnonymousSharingSiteUrls         = $anonymousSharingSiteUrls
+        OwnerlessSiteKeys                = $ownerlessSiteKeys
     }
 }
 
@@ -4848,9 +5687,44 @@ function Get-DriftComparison {
             $lines.Add("$($f.Label): $prevVal$suffix -> $curVal$suffix")
         }
     }
+
+    # Per-object comparison: only compare an array when BOTH snapshots carry it as an array, so
+    # snapshots written before these fields existed (or sections that failed to collect) stay quiet.
+    $objectChanges = [System.Collections.Generic.List[object]]::new()
+    $objectFields = @(
+        @{ Name = 'GlobalAdminMembers'; Area = 'Global Administrator member' }
+        @{ Name = 'AllAdminRoleMembers'; Area = 'Admin role member' }
+        @{ Name = 'ConditionalAccessPolicies'; Area = 'Conditional Access policy' }
+        @{ Name = 'PermanentPrivilegedAssignmentKeys'; Area = 'Permanent privileged assignment' }
+        @{ Name = 'RiskyUserNames'; Area = 'Risky user' }
+        @{ Name = 'AppCredentialKeys'; Area = 'App credential needing action' }
+        @{ Name = 'ExternalForwardingKeys'; Area = 'External mail forwarding' }
+        @{ Name = 'NonCompliantDeviceNames'; Area = 'Non-compliant device' }
+        @{ Name = 'DomainsWithoutDmarcKeys'; Area = 'Domain without DMARC enforcement' }
+        @{ Name = 'AnonymousSharingSiteUrls'; Area = 'Anonymous-sharing site' }
+        @{ Name = 'OwnerlessSiteKeys'; Area = 'Ownerless site' }
+    )
+    foreach ($of in $objectFields) {
+        if (-not $Previous.PSObject.Properties[$of.Name] -or -not $Current.PSObject.Properties[$of.Name]) { continue }
+        $prevRaw = $Previous.($of.Name)
+        $curRaw  = $Current.($of.Name)
+        if ($null -eq $prevRaw -or $null -eq $curRaw) { continue }
+        $prevList = @($prevRaw | ForEach-Object { [string]$_ } | Where-Object { $_ -ne '' })
+        $curList  = @($curRaw  | ForEach-Object { [string]$_ } | Where-Object { $_ -ne '' })
+        $added = @($curList | Where-Object { $_ -notin $prevList } | Sort-Object -Unique)
+        $removed = @($prevList | Where-Object { $_ -notin $curList } | Sort-Object -Unique)
+        foreach ($a in $added) {
+            $objectChanges.Add([PSCustomObject]@{ Area = $of.Area; ChangeType = 'Added'; Object = $a })
+        }
+        foreach ($r in $removed) {
+            $objectChanges.Add([PSCustomObject]@{ Area = $of.Area; ChangeType = 'Removed'; Object = $r })
+        }
+    }
+
     return @{
         PreviousCapturedAt = $Previous.CapturedAt
         Changes            = $lines
+        ObjectChanges      = $objectChanges
     }
 }
 
@@ -5506,12 +6380,47 @@ function Invoke-TenantConfigReport {
         [Parameter()][switch]$SkipPdf,
         [Parameter()][ValidateRange(1, 100000)][int]$MaxInboxRuleScan = 500,
         [Parameter()][switch]$Redact,
-        [Parameter()][switch]$Sample
+        [Parameter()][switch]$Sample,
+        [Parameter()][switch]$ExportCsv,
+        [Parameter()][switch]$ExportJson,
+
+        [Parameter()][ValidateRange(1, 3650)][int]$StaleAccountDays = 90,
+        [Parameter()][ValidateRange(1, 3650)][int]$StaleDeviceDays = 90,
+        [Parameter()][ValidateRange(1, 100)][int]$LicenseNearLimitPercent = 90,
+        [Parameter()][ValidateRange(2, 3650)][int]$AppCredentialWarnDays = 90,
+        [Parameter()][ValidateRange(1, 3649)][int]$AppCredentialCriticalDays = 30,
+        [Parameter()][ValidateRange(1, 3650)][int]$SubscriptionExpiryWarnDays = 90,
+        [Parameter()][ValidateRange(1, 100)][int]$MfaGoodPercent = 90,
+        [Parameter()][ValidateRange(0, 99)][int]$MfaWarnPercent = 60,
+        [Parameter()][ValidateRange(1, 100)][int]$SecureScoreGoodPercent = 70,
+        [Parameter()][ValidateRange(0, 99)][int]$SecureScoreWarnPercent = 40
     )
 
     $ErrorActionPreference = 'Stop'
     $sampleMode = [bool]$Sample
     Initialize-TenantReportState
+
+    if ($AppCredentialCriticalDays -ge $AppCredentialWarnDays) {
+        throw "-AppCredentialCriticalDays ($AppCredentialCriticalDays) must be less than -AppCredentialWarnDays ($AppCredentialWarnDays)."
+    }
+    if ($MfaWarnPercent -ge $MfaGoodPercent) {
+        throw "-MfaWarnPercent ($MfaWarnPercent) must be less than -MfaGoodPercent ($MfaGoodPercent)."
+    }
+    if ($SecureScoreWarnPercent -ge $SecureScoreGoodPercent) {
+        throw "-SecureScoreWarnPercent ($SecureScoreWarnPercent) must be less than -SecureScoreGoodPercent ($SecureScoreGoodPercent)."
+    }
+    $thresholds = [PSCustomObject]@{
+        StaleAccountDays           = $StaleAccountDays
+        StaleDeviceDays            = $StaleDeviceDays
+        LicenseNearLimitPercent    = $LicenseNearLimitPercent
+        AppCredentialWarnDays      = $AppCredentialWarnDays
+        AppCredentialCriticalDays  = $AppCredentialCriticalDays
+        SubscriptionExpiryWarnDays = $SubscriptionExpiryWarnDays
+        MfaGoodPercent             = $MfaGoodPercent
+        MfaWarnPercent             = $MfaWarnPercent
+        SecureScoreGoodPercent     = $SecureScoreGoodPercent
+        SecureScoreWarnPercent     = $SecureScoreWarnPercent
+    }
 
     try {
         Write-Section 'Get-TenantConfigReport starting'
@@ -5519,6 +6428,7 @@ function Invoke-TenantConfigReport {
         if ($sampleMode) {
             Write-Step 'Sample mode - generating report from built-in fictitious data; no tenant connection is made and no drift snapshot is written.'
             $script:Report = Get-SampleReportData
+            $script:Report.Meta | Add-Member -NotePropertyName Thresholds -NotePropertyValue $thresholds -Force
             $script:Report.Meta.Warnings = $script:Warnings
         }
         else {
@@ -5557,10 +6467,10 @@ function Invoke-TenantConfigReport {
             # ---- Collect ----
             $script:Report.TenantInfo        = Get-TenantInfoData -Redact:$Redact
             $script:Report.DomainAuth        = Get-DomainAuthData -Redact:$Redact
-            $script:Report.Users             = Get-UsersData -Redact:$Redact
+            $script:Report.Users             = Get-UsersData -Redact:$Redact -StaleAccountDays $StaleAccountDays
             $script:Report.Groups            = Get-GroupsData
-            $script:Report.Licenses          = Get-LicensesData
-            $script:Report.LicenseIntelligence = Get-LicenseIntelligenceData -Redact:$Redact
+            $script:Report.Licenses          = Get-LicensesData -NearLimitPercent $LicenseNearLimitPercent
+            $script:Report.LicenseIntelligence = Get-LicenseIntelligenceData -Redact:$Redact -SubscriptionExpiryWarnDays $SubscriptionExpiryWarnDays
             $script:Report.AdminRoles        = Get-AdminRolesData -Redact:$Redact
             $script:Report.PrivilegedAccess  = Get-PrivilegedAccessData -Redact:$Redact
             $script:Report.ConditionalAccess = Get-ConditionalAccessData
@@ -5568,14 +6478,14 @@ function Invoke-TenantConfigReport {
             $script:Report.AuthMethods       = Get-AuthMethodsData
             $script:Report.RiskyUsers        = Get-RiskyUsersData -Redact:$Redact
             $script:Report.Applications      = Get-ApplicationsData
-            $script:Report.AppCredentials    = Get-AppCredentialsData
+            $script:Report.AppCredentials    = Get-AppCredentialsData -WarnDays $AppCredentialWarnDays -CriticalDays $AppCredentialCriticalDays
             $script:Report.ExchangeOnline    = if ($exoConnected) { Get-ExchangeOnlineData } else { $null }
             $script:Report.ExchangeSecurity  = if ($exoConnected) { Get-ExchangeSecurityData } else { $null }
             $script:Report.MailboxForwarding = if ($exoConnected) { Get-MailboxForwardingData -MaxInboxRuleScan $MaxInboxRuleScan -Redact:$Redact } else { $null }
             $script:Report.SharePoint        = if ($spoConnected) { Get-SharePointData -Redact:$Redact } else { $null }
             $script:Report.Teams             = Get-TeamsData
             $script:Report.ExternalCollaboration = Get-ExternalCollaborationData -Redact:$Redact
-            $script:Report.Devices           = Get-DevicesData -Redact:$Redact
+            $script:Report.Devices           = Get-DevicesData -Redact:$Redact -StaleDeviceDays $StaleDeviceDays
             $script:Report.AuditGovernance   = Get-AuditGovernanceData -ExchangeConnected:$exoConnected -Redact:$Redact
             $script:Report.SecureScore       = Get-SecureScoreData
             $script:Report.UserSettings      = Get-UserSettingsData
@@ -5585,6 +6495,7 @@ function Invoke-TenantConfigReport {
                 RunBy       = if ($Redact) { "admin-$(Get-RedactionHash -Value $ctx.Account)@redacted.example" } else { $ctx.Account }
                 TenantId    = if ($Redact) { $script:Report.TenantInfo.TenantId } else { $ctx.TenantId }
                 Warnings    = $script:Warnings
+                Thresholds  = $thresholds
             }
 
             # ---- Drift detection ----
@@ -5629,9 +6540,15 @@ function Invoke-TenantConfigReport {
         $outDir = Join-Path -Path $OutputPath -ChildPath $folderName
         New-Item -Path $outDir -ItemType Directory -Force | Out-Null
 
+        # Build the actionable findings once so the HTML, Markdown, JSON export and return object all
+        # share exactly the same list.
+        $script:Report.Findings = @(Get-ReportFindings -Data $script:Report)
+
         $htmlPath = Join-Path $outDir 'TenantReport.html'
         $mdPath   = Join-Path $outDir 'TenantReport.md'
         $pdfPath  = Join-Path $outDir 'TenantReport.pdf'
+        $csvPath  = $null
+        $jsonPath = $null
 
         $htmlContent = New-HtmlReport -Data $script:Report
         Set-Content -Path $htmlPath -Value $htmlContent -Encoding UTF8
@@ -5651,6 +6568,17 @@ function Invoke-TenantConfigReport {
             Write-Step 'PDF export skipped (-SkipPdf).'
         }
 
+        if ($ExportCsv) {
+            $csvPath = Join-Path $outDir 'TenantReport.csv'
+            Set-Content -Path $csvPath -Value (ConvertTo-ReportCsv -Data $script:Report) -Encoding UTF8
+            Write-Step "CSV export written: $csvPath"
+        }
+        if ($ExportJson) {
+            $jsonPath = Join-Path $outDir 'TenantReport.json'
+            Set-Content -Path $jsonPath -Value (ConvertTo-ReportJson -Data $script:Report) -Encoding UTF8
+            Write-Step "JSON export written: $jsonPath"
+        }
+
         # ---- Summary ----
         $elapsed = (Get-Date) - $script:StartTime
         Write-Section "Done in $([math]::Round($elapsed.TotalMinutes, 1)) minute(s)"
@@ -5664,6 +6592,8 @@ function Invoke-TenantConfigReport {
             HtmlPath     = $htmlPath
             MarkdownPath = $mdPath
             PdfPath      = if (Test-Path $pdfPath) { $pdfPath } else { $null }
+            CsvPath      = $csvPath
+            JsonPath     = $jsonPath
             WarningCount = $script:Warnings.Count
             IsSample     = $sampleMode
             Report       = $script:Report
